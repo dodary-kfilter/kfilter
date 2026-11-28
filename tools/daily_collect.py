@@ -303,12 +303,12 @@ def dash_snapshot(kr, us):
     for x in out:
         x['g'] = 'mac'
     idx, dates = dash_indices()
-    # 각 시장의 마지막 거래일(국장 = 코스피, 미장 = S&P 500) — 다음 판단 때 '새 거래가 있나'를 이걸로 본다(휴장·주말엔 판단 쉼)
+    # 각 시장의 마지막 거래일(국장 = 코스피, 미장 = S&P 500) — 다음 판단 때 어느 시장에 새 거래가 있나를 이걸로 본다(검토의 출발점, 절차서 0-4)
     return {'at': now.strftime('%Y-%m-%d %H:%M'), 'sessions': {'kr': dates.get('KOSPI'), 'us': dates.get('US.SP500')}, 'items': idx + out}
 
 
-# ── 새 거래 확인(2026-11-29) — 지난 판단 뒤로 국장·미장 어디에도 새 거래가 없으면(주말·연휴) 판단을 새로 하지 않는다.
-#   같은 숫자로 다시 판단하면 리포트가 '토요일이라 거래가 없었다'로 채워지고 사용량만 든다. 월요일 아침만은 주말 소식을 반영하려 판단한다
+# ── 새 거래 확인(2026-11-29) — 지난 판단 뒤로 국장·미장 어디에 새 거래가 있나. 판단은 매번 검토하고 필요한 만큼만 고친다
+#   (절차서 0-4) — 새 거래가 있는 시장은 숫자를 새로, 없으면(주말·휴장) 뉴스로 판단이 바뀐 부분만 고친다. 휴장일에도 검토는 한다
 WEEK = '월화수목금토일'
 
 
@@ -316,9 +316,8 @@ def mdw(s):
     return '%d/%d(%s)' % (int(s[5:7]), int(s[8:10]), WEEK[dt.date(int(s[:4]), int(s[5:7]), int(s[8:10])).weekday()]) if s and re.match(r'\d{4}-\d\d-\d\d', s) else '확인 불가'
 
 
-def session_check(now=None):
-    """(판단할지, 설명 줄들). 지난 판단의 거래일은 top20/top20.json의 meta.dash.sessions"""
-    now = now or dt.datetime.now(KST)
+def session_check():
+    """(새 거래가 있는 시장 목록, 설명 줄들). 지난 판단의 거래일은 top20/top20.json의 meta.dash.sessions"""
     with ThreadPoolExecutor(2) as ex:
         k, u = ex.submit(daum_idx, 'KOSPI'), ex.submit(daum_idx, 'US.SP500')
         cur = {'kr': (k.result() or [None])[0], 'us': (u.result() or [None])[0]}
@@ -327,16 +326,15 @@ def session_check(now=None):
     except Exception:
         m = {}
     last, ja = (m.get('dash') or {}).get('sessions') or {}, str(m.get('judged_at') or '')
-    new = [k for k in ('kr', 'us') if cur.get(k) and last.get(k) and cur[k] > last[k]]
     lines = ['국장 마지막 거래 %s · 미장 마지막 거래 %s' % (mdw(cur['kr']), mdw(cur['us'])),
              '지난 판단 %s — 국장 %s · 미장 %s 거래까지 반영' % (ja[:16] or '확인 불가', mdw(last.get('kr')), mdw(last.get('us')))]
     if not last or not (cur['kr'] or cur['us']):
-        return True, lines + ['→ 판단함: 지난 판단의 거래일 기록이 없거나 지금 거래일을 받지 못해 평소대로 판단한다']
+        return None, lines + ['→ 새 거래 여부 확인 불가 — 숫자는 입력대로 보고 평소대로 검토한다']
+    new = [k for k in ('kr', 'us') if cur.get(k) and last.get(k) and cur[k] > last[k]]
     if new:
-        return True, lines + ['→ 판단함: 새 거래 — ' + ' · '.join('%s %s' % ('국장' if x == 'kr' else '미장', mdw(cur[x])) for x in new)]
-    if now.weekday() == 0 and ja[:10] < now.strftime('%Y-%m-%d'):
-        return True, lines + ['→ 판단함: 새 거래는 없지만 월요일 장 전이라 주말 소식을 반영한다']
-    return False, lines + ['→ 판단 쉼: 지난 판단 뒤로 국장·미장 모두 새 거래가 없다(주말·휴장). 판단을 새로 하지 않는다']
+        return new, lines + ['→ 새 거래: ' + ' · '.join('%s %s' % ('국장' if x == 'kr' else '미장', mdw(cur[x])) for x in new)
+                             + ' — 이 시장의 숫자는 새로, 나머지는 뉴스로 바뀐 것만 고친다']
+    return [], lines + ['→ 새 거래 없음(주말·휴장) — 숫자는 그대로, 지난 판단 뒤의 뉴스·일정 결과로 검토하고 판단이 바뀐 부분만 고친다']
 
 
 def run_tool(args, timeout):
@@ -472,13 +470,13 @@ def notes_queue(n=6):
 def main():
     if '--notes' in sys.argv:
         return notes_queue()
-    if '--sessions' in sys.argv:                                 # 판단을 고르기 전 빠른 확인(절차서 0-2)
-        go, lines = session_check()
-        print('## 새 거래 확인 — ' + ('판단함' if go else '판단 쉼'))
-        print('\n'.join(lines))
+    if '--sessions' in sys.argv:                                 # 빠른 확인 — 새 거래만
+        print('## 새 거래 확인\n' + '\n'.join(session_check()[1]))
         return 0
     now = dt.datetime.now(KST)
     print('# 매일 판단 입력 — 모은 시각 %s KST' % now.strftime('%Y-%m-%d %H:%M'))
+    print('## 새 거래 확인 — 절차서 0-4 검토의 출발점')
+    print('\n'.join(session_check()[1]))
     print('## 깔때기 재료 새로 받기')
     for l in refresh_materials():
         print('- ' + l)
