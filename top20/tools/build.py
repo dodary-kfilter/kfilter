@@ -9,7 +9,8 @@ GitHub Actions(.github/workflows/top20.yml)가 매주 토요일 08:30(한국시�
   목표가·손절가를 판단한 날 값으로 두면 오른 종목은 남은 폭이 줄어 기대 수익이 저절로 깎이고 내린 종목은 저절로 올라왔다.
   그래서 매일 오늘 가격(ref)에서 모든 종목의 숫자를 새로 잡고, --check가 그렇게 됐는지 본다.
 --check가 보는 것: 목록마다 20개 이하·같은 시장 두 목록 겹침 없음 · 판단일이 오늘 · ref가 오늘 수집기 가격(/tmp/kf_px.json)과 같음 ·
-  목표가 > ref > 손절가 · 지금 가격으로 계산한 기대 수익이 0보다 큼(기대 수익이 마이너스인 종목은 TOP 20에 두지 않는다)
+  목표가 > ref > 손절가 · 지금 가격으로 계산한 기대 수익이 0보다 큼(기대 수익이 마이너스인 종목은 TOP 20에 두지 않는다) ·
+  목표까지·손절까지를 공식처럼 찍지 않았음(절반 넘게 같은 폭이거나, 목표까지가 모두 평소 움직임의 같은 배수면 막는다)
 
 판단(top20/picks.json — 채팅에서 Claude가 애널리스트로서 고른다)
   - 안정형: 크게 흔들리지 않으면서 오를 가능성이 분명한 종목 / 적극형: 위험을 감수하되 맞으면 크게 오를 종목
@@ -147,6 +148,15 @@ def check_picks(P, res, miss):
                     errs.append('%s %s: ref %s가 오늘 가격 %s와 다르다(%.1f%%) — 지난 숫자를 가져오지 말고 오늘 가격에서 새로 잡는다' % (lab, c, ref, base, (ref / base - 1) * 100))
                 if row and row['exp'] <= 0:
                     errs.append('%s %s: 지금 가격 %s로 기대 수익 %+.1f%% — 플러스가 아니면 넣지 않는다' % (lab, c, row['cur'], row['exp']))
+    # 공식으로 찍었는지 — 11/29 10:29 첫 판단이 모든 종목을 '지금 가격 ± 평소 한 달 움직임'으로 찍어 기대 수익이 상승 확률만 따라갔다
+    allz = [z for mk in ('kr', 'us') for t in ('stable', 'aggressive') for z in res[mk][t] if z.get('move')]
+    if len(allz) >= 10:
+        sym = [z for z in allz if abs(z['up'] + z['dn']) <= 0.1 * z['move']]
+        ru = [z['up'] / z['move'] for z in allz]
+        if len(sym) > len(allz) / 2:
+            errs.append('목표까지와 손절까지가 같은 폭인 종목이 %d/%d개 — 오를 폭과 내릴 폭은 종목마다 각자의 근거로 따로 정한다(같으면 기대 수익이 상승 확률만 따라간다)' % (len(sym), len(allz)))
+        if max(ru) - min(ru) < 0.15:
+            errs.append('목표까지가 모든 종목에서 평소 한 달 움직임의 같은 배수(%.2f~%.2f배) — 공식이 아니라 종목마다 오를 근거가 데려갈 자리로 잡는다' % (min(ru), max(ru)))
     return errs, warns
 
 

@@ -114,7 +114,8 @@ def hist(sym):
         if len(rets) > 20:
             mu = sum(rets) / len(rets)
             mv = round(((sum((x - mu) ** 2 for x in rets) / (len(rets) - 1)) ** 0.5) * math.sqrt(21) * 0.8 * 100, 1)
-        return {'cur': round(cur, 2), 'd1': ch(1), 'd5': ch(5), 'r1m': ch(21), 'mv': mv}
+        ma20 = round((cur / (sum(c[-20:]) / 20) - 1) * 100, 1) if len(c) >= 20 else None     # 20일선 대비 % — 추세가 꺾이는 자리(손절가)를 가늠
+        return {'cur': round(cur, 2), 'd1': ch(1), 'd5': ch(5), 'r1m': ch(21), 'mv': mv, 'ma20': ma20}
     except Exception:
         return None
 
@@ -456,9 +457,9 @@ def print_funnel(PX=None):
           ' · 안정·적극=코드의 거르기 점수(재료일 뿐) · 노트=기업 노트 마지막 업데이트')
     for mk in ('us', 'kr'):
         if mk == 'us':
-            print('시장|코드|이름|업종(점수)|안정|적극|지금 TOP20|뽑힌 이유|지금|1일%|5일%|1개월%|3개월%|한 달 움직임±%|고점 대비%|매출 성장%|최근 분기 성장%|영업이익률%|PER|애널|13F|사건|노트')
+            print('시장|코드|이름|업종(점수)|안정|적극|지금 TOP20|뽑힌 이유|지금|1일%|5일%|1개월%|3개월%|한 달 움직임±%|20일선%|고점 대비%|매출 성장%|최근 분기 성장%|영업이익률%|PER|애널|13F|사건|노트')
         else:
-            print('시장|코드|이름|업종(점수)|안정|적극|지금 TOP20|뽑힌 이유|지금|1일%|5일%|1개월%|6개월%|한 달 움직임±%|고점 대비%|외국인|기관|매출 성장%|영업이익률%(업종)|PER|사건|노트')
+            print('시장|코드|이름|업종(점수)|안정|적극|지금 TOP20|뽑힌 이유|지금|1일%|5일%|1개월%|6개월%|한 달 움직임±%|20일선%|고점 대비%|외국인|기관|매출 성장%|영업이익률%(업종)|PER|사건|노트')
         for r in (C.get(mk) or []):
             f = r.get('facts') or {}; h = (PX.get(mk) or {}).get(r['code']) or {}
             mem = {'stable': '안정형', 'aggressive': '적극형'}.get(r.get('member'), '-')
@@ -466,7 +467,7 @@ def print_funnel(PX=None):
             ev = '; '.join('%s %s' % (e['date'][5:], e['kind']) for e in (r.get('events') or [])[:3]) or '-'
             sec = '%s(%s)' % (r.get('bucket') or '-', fmt(r.get('sector_score'), 0))
             px = '%s|%s|%s|%s' % (px_s(h.get('cur'), mk), fmt(h.get('d1'), pct=True), fmt(h.get('d5'), pct=True), fmt(h.get('r1m'), pct=True))
-            mv = fmt(h.get('mv'))
+            mv = '%s|%s' % (fmt(h.get('mv')), fmt(h.get('ma20'), pct=True))
             if r.get('no_numbers'):
                 print('%s|%s|%s|%s|-|-|%s|%s|%s|-|%s|-|숫자 없음(적자이거나 목록 밖) — 번들로 볼 것|%s|%s' % (mk, r['code'], r.get('name') or '', sec, mem, why, px, mv, ev, note_info(mk, r['code']))); continue
             if mk == 'us':
@@ -582,17 +583,28 @@ def main():
     except Exception:
         pass
     nm = {(mk, r['code']): r.get('name') or '' for mk in ('kr', 'us') for r in (C.get(mk) or [])}
-    print('\n## 지금 TOP 20의 지난 판단 숫자 — 판단 %s (%s). 오늘은 이 숫자를 가져가지 않는다:' % (P['meta'].get('judged_at') or P['meta'].get('judged'), P['meta'].get('by', ''))
-          + ' 아래 후보 표의 \'지금\' 가격에서 상승 확률·목표가·손절가를 전부 새로 잡는다. 목표가에 닿았거나 많이 올랐다는 것만으로 빼거나 남기지 않는다')
-    print('시장|목록|코드|이름|지난 확률|지난 목표가|지난 손절가|지난 판단 가격(ref)|판단 뒤%|지금')
+    rows20 = []
     for mk in ('kr', 'us'):
         for t in ('stable', 'aggressive'):
             for x in P[mk][t]:
                 h = (PX.get(mk) or {}).get(x['code']) or {}
-                cur = h.get('cur')
-                since = '%+.1f' % ((cur / x['ref'] - 1) * 100) if cur and x.get('ref') else '-'
-                print('%s|%s|%s|%s|%s|%s|%s|%s|%s|%s' % (mk, '안정형' if t == 'stable' else '적극형', x['code'], nm.get((mk, x['code']), ''), x['p'],
-                                                        px_s(x['target'], mk), px_s(x['stop'], mk), px_s(x.get('ref'), mk), since, px_s(cur, mk)))
+                ref, cur = x.get('ref'), h.get('cur')
+                up = x['target'] / ref - 1 if ref else None
+                dn = x['stop'] / ref - 1 if ref else None
+                rows20.append((mk, t, x, h, ref, cur, up, dn))
+    sym = [r for r in rows20 if r[6] is not None and r[3].get('mv') and abs(r[6] + r[7]) * 100 <= 0.1 * r[3]['mv']]
+    print('\n## 지금 TOP 20의 지난 판단 숫자 — 판단 %s (%s). 근거가 그대로인 종목은 지난 상승 확률과 폭(%%)을 오늘 가격에 다시 얹는다:' % (P['meta'].get('judged_at') or P['meta'].get('judged'), P['meta'].get('by', ''))
+          + ' 마지막 두 칸(다시 얹은 목표가·손절가)과 ref=지금. 근거가 바뀌었거나 손절가를 깬 종목, 새로 넣을 종목은 처음부터 판단한다. 지난 목표가(가격)를 그대로 두지 않는다')
+    if rows20 and len(sym) > len(rows20) / 2:
+        print('★ 지난 판단의 목표까지·손절까지가 같은 폭(지금 가격 ± 같은 거리)인 종목이 %d/%d개 — 공식으로 찍은 숫자라 이어받지 않는다. 이번 판단에서 남는 종목 전부를 판단으로 다시 잡는다(절차서 5단계)' % (len(sym), len(rows20)))
+    print('시장|목록|코드|이름|지난 확률|지난 목표가|지난 손절가|지난 판단 가격(ref)|판단 뒤%|지금|지난 오를 폭%|지난 내릴 폭%|손절가 깸|다시 얹은 목표가|다시 얹은 손절가')
+    for mk, t, x, h, ref, cur, up, dn in rows20:
+        since = '%+.1f' % ((cur / ref - 1) * 100) if cur and ref else '-'
+        broke = '깸' if cur and cur <= x['stop'] else ''
+        print('%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s' % (mk, '안정형' if t == 'stable' else '적극형', x['code'], nm.get((mk, x['code']), ''), x['p'],
+              px_s(x['target'], mk), px_s(x['stop'], mk), px_s(ref, mk), since, px_s(cur, mk),
+              '%+.1f' % (up * 100) if up is not None else '-', '%+.1f' % (dn * 100) if dn is not None else '-', broke,
+              px_s(cur * (1 + up), mk) if cur and up is not None else '-', px_s(cur * (1 + dn), mk) if cur and dn is not None else '-'))
     print('\n## 지난 판단 요지')
     print('국장:', P['meta'].get('view_kr', '')); print('미장:', P['meta'].get('view_us', ''))
     print('지난 변경:', ' / '.join(P['meta'].get('changes') or []) or '없음')
