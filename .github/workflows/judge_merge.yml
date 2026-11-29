@@ -37,11 +37,14 @@ jobs:
           import json
           d = json.load(open('top20/picks.json', encoding='utf-8'))
           for m in ('kr', 'us'):
+              seen = set()
               for t in ('stable', 'aggressive'):
                   L = d[m][t]
-                  assert len(L) == 20, (m, t, len(L))
+                  assert len(L) <= 20, (m, t, len(L))          # 기대 수익이 플러스인 종목만 — 20개가 안 되면 빈칸(2026-11-29)
                   for x in L:
                       assert x['code'] and 0 < x['p'] < 100 and x['target'] > 0 and x['stop'] > 0 and len(x['why']) == 3 and x['risk'], x
+                      assert x['code'] not in seen, ('같은 시장 두 목록에 같은 종목', m, x['code'])
+                      seen.add(x['code'])
           assert d['meta'].get('judged')
           R = d['meta'].get('recos') or []
           assert isinstance(R, list) and len(R) <= 6, '추천 종목은 최대 6개'

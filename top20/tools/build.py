@@ -3,7 +3,13 @@
 
 사용(저장소 루트): python3 top20/tools/build.py           # top20/top20.json을 새로 만든다
                  python3 top20/tools/build.py --dry     # 쓰지 않고 요약만
+                 python3 top20/tools/build.py --check   # 매일 판단 8단계 — 판단을 점검하고, 어긋나면 쓰지 않는다(아래)
 GitHub Actions(.github/workflows/top20.yml)가 매주 토요일 08:30(한국시간)에 돌린다 — 판단(picks.json)은 그대로, 가격만 새로.
+판단은 매일 07:30 예약 작업(tools/daily_judge.md)이 대상과 숫자를 새로 잡는다(2026-11-29 — 한 달 단기 매수 목록):
+  목표가·손절가를 판단한 날 값으로 두면 오른 종목은 남은 폭이 줄어 기대 수익이 저절로 깎이고 내린 종목은 저절로 올라왔다.
+  그래서 매일 오늘 가격(ref)에서 모든 종목의 숫자를 새로 잡고, --check가 그렇게 됐는지 본다.
+--check가 보는 것: 목록마다 20개 이하·같은 시장 두 목록 겹침 없음 · 판단일이 오늘 · ref가 오늘 수집기 가격(/tmp/kf_px.json)과 같음 ·
+  목표가 > ref > 손절가 · 지금 가격으로 계산한 기대 수익이 0보다 큼(기대 수익이 마이너스인 종목은 TOP 20에 두지 않는다)
 
 판단(top20/picks.json — 채팅에서 Claude가 애널리스트로서 고른다)
   - 안정형: 크게 흔들리지 않으면서 오를 가능성이 분명한 종목 / 적극형: 위험을 감수하되 맞으면 크게 오를 종목
@@ -12,8 +18,8 @@ GitHub Actions(.github/workflows/top20.yml)가 매주 토요일 08:30(한국시�
   - 오를 폭 = 목표가 ÷ 지금 가격 − 1, 내릴 폭 = 손절가 ÷ 지금 가격 − 1
   - 기대 수익 = 상승 확률 × 오를 폭 + 하락 확률 × 내릴 폭
   - 순서: 안정형은 상승 확률 높은 순, 적극형은 기대 수익 큰 순
-  - 지금 가격이 목표가 이상이면 '목표 도달', 손절가 이하면 '손절 도달' — 다음 판단 때 바꿀 신호
-  - 점검: 목표까지의 폭이 이 종목의 평소 석 달 움직임(1년 일봉의 흔들림)의 몇 배인지 — 판단이 현실적인지 보는 참고(순서에는 쓰지 않음)
+  - 지금 가격이 목표가 이상이면 '목표 도달', 손절가 이하면 '손절 도달' — 판단 뒤 가격이 움직였다는 표시일 뿐, 빼라는 뜻이 아니다(다음 판단이 오늘 가격에서 새로 잡는다)
+  - 점검: 목표까지의 폭이 이 종목의 평소 한 달 움직임(최근 120거래일 일봉의 흔들림)의 몇 배인지 — 판단이 현실적인지 보는 참고(순서에는 쓰지 않음)
 (이전 v3의 공식 계산기는 top20/tools/build_v3_formula.py — 2026-10-24 애널리스트 판단 방식으로 바꾸며 쓰지 않음)
 지표 판(meta.dash, 2026-11-26) — 사이트 시황 리포트 맨 위의 공포·탐욕·금리·환율 등. tools/daily_collect.py가 판단 자료를 모을 때
   /tmp/kf_dash.json에 쓴 것(6시간 안)을 넣고, 없으면(토요일 가격만 새로 할 때 등) 지금 top20.json에 있던 것을 그대로 둔다.
@@ -31,6 +37,9 @@ UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like 
 KST = dt.timezone(dt.timedelta(hours=9))
 DASH_TMP = '/tmp/kf_dash.json'
 DASH_GAP = dt.timedelta(hours=6)
+PX_TMP = '/tmp/kf_px.json'                     # tools/daily_collect.py가 판단 자료를 모을 때 쓴 오늘 가격
+MCAP = os.path.join(ROOT, 'lists', 'mcap.json')
+KR_FUND = os.path.join(ROOT, 'lists', 'kr_fund.json')
 
 
 def kst_time(s):
@@ -83,18 +92,78 @@ def daily(sym):
         return None, ''
 
 
+def check_picks(P, res, miss):
+    """매일 판단 8단계 점검 — (어긋남 목록, 참고 목록). 어긋남이 있으면 top20.json을 쓰지 않는다"""
+    errs, warns = [], []
+    now = dt.datetime.now(KST)
+    M = P.get('meta') or {}
+    if M.get('judged') != now.date().isoformat():
+        errs.append('meta.judged가 오늘(%s)이 아니다: %s' % (now.date().isoformat(), M.get('judged')))
+    ja = kst_time(M.get('judged_at'))
+    if not ja or abs(now - ja) > dt.timedelta(hours=3):
+        errs.append('meta.judged_at이 지금 검토 시각이 아니다: %s' % M.get('judged_at'))
+    px, px_at = {}, None
+    try:
+        x = json.load(open(PX_TMP, encoding='utf-8'))
+        px_at = kst_time(x.get('at'))
+        if px_at and dt.timedelta(0) <= now - px_at <= DASH_GAP:
+            px = {mk: x.get(mk) or {} for mk in ('kr', 'us')}
+        else:
+            warns.append('오늘 수집기 가격(%s)이 6시간 넘게 지났다 — ref를 지금 가격과 견준다' % PX_TMP)
+    except Exception:
+        warns.append('오늘 수집기 가격(%s)이 없다 — ref를 지금 가격과 견준다' % PX_TMP)
+    for c in miss:
+        errs.append('%s: 지금 가격을 받지 못했다 — 오늘 숫자를 잡을 수 없으니 넣지 않는다' % c)
+    for mk in ('kr', 'us'):
+        seen = {}
+        for t in ('stable', 'aggressive'):
+            L = P[mk][t]
+            lab = '%s %s' % (mk, '안정형' if t == 'stable' else '적극형')
+            if len(L) > 20:
+                errs.append('%s: %d개 — 20개까지' % (lab, len(L)))
+            elif len(L) < 20:
+                warns.append('%s: %d개 — 기대 수익이 플러스인 종목이 20개가 안 되면 빈칸으로 둔다' % (lab, len(L)))
+            for x in L:
+                c = x.get('code')
+                if c in seen:
+                    errs.append('%s %s: %s에도 있다 — 같은 시장 두 목록(또는 한 목록)에 두 번 넣지 않는다' % (lab, c, seen[c]))
+                seen[c] = lab
+                try:
+                    ok = 0 < float(x['p']) < 100 and float(x['target']) > 0 and float(x['stop']) > 0 and len(x['why']) == 3 and x['risk']
+                except Exception:
+                    ok = False
+                if not ok:
+                    errs.append('%s %s: 상승 확률·목표가·손절가·이유 셋·위험 중 빠지거나 틀린 것이 있다' % (lab, c)); continue
+                ref = x.get('ref')
+                if not isinstance(ref, (int, float)) or ref <= 0:
+                    errs.append('%s %s: ref(오늘 판단에 쓴 가격)가 없다' % (lab, c)); continue
+                if not (x['target'] > ref > x['stop']):
+                    errs.append('%s %s: 목표가 %s > ref %s > 손절가 %s 가 아니다' % (lab, c, x['target'], ref, x['stop']))
+                row = next((z for z in res[mk][t] if z['code'] == c), None)
+                base = ((px.get(mk) or {}).get(c) or {}).get('cur')
+                tol = 0.005 if base else 0.02
+                base = base or (row or {}).get('cur')
+                if base and abs(ref / base - 1) > tol:
+                    errs.append('%s %s: ref %s가 오늘 가격 %s와 다르다(%.1f%%) — 지난 숫자를 가져오지 말고 오늘 가격에서 새로 잡는다' % (lab, c, ref, base, (ref / base - 1) * 100))
+                if row and row['exp'] <= 0:
+                    errs.append('%s %s: 지금 가격 %s로 기대 수익 %+.1f%% — 플러스가 아니면 넣지 않는다' % (lab, c, row['cur'], row['exp']))
+    return errs, warns
+
+
 def main(argv):
-    dry = '--dry' in argv
+    dry, chk = '--dry' in argv, '--check' in argv
     P = json.load(open(PICKS, encoding='utf-8'))
     fd = (json.load(open(FUND, encoding='utf-8')).get('data') or {}) if os.path.exists(FUND) else {}
     names = json.load(open(NAMES, encoding='utf-8')) if os.path.exists(NAMES) else {}
+    kf = (json.load(open(KR_FUND, encoding='utf-8')).get('items') or {}) if os.path.exists(KR_FUND) else {}
+    kosdaq = {y['code'] for y in ((json.load(open(MCAP, encoding='utf-8')).get('kosdaq') or []) if os.path.exists(MCAP) else [])}
     syms = {}
     for mk in ('kr', 'us'):
         for t in ('stable', 'aggressive'):
             for x in P[mk][t]:
                 if mk == 'kr':
-                    f = fd.get('A' + x['code']) or {}
-                    syms[(mk, x['code'])] = x['code'] + ('.KQ' if f.get('market') == 'KOSDAQ' else '.KS')
+                    m_ = (fd.get('A' + x['code']) or {}).get('market') or (kf.get(x['code']) or {}).get('market') or ('KOSDAQ' if x['code'] in kosdaq else 'KOSPI')
+                    syms[(mk, x['code'])] = x['code'] + ('.KQ' if m_ == 'KOSDAQ' else '.KS')
                 else:
                     syms[(mk, x['code'])] = x['code'].replace('.', '-')
     with ThreadPoolExecutor(6) as ex:
@@ -112,7 +181,7 @@ def main(argv):
                 c = [v for _, v in d]; cur = c[-1]
                 rets = [math.log(c[i + 1] / c[i]) for i in range(max(0, len(c) - 121), len(c) - 1)]
                 sd = (sum((r - sum(rets) / len(rets)) ** 2 for r in rets) / (len(rets) - 1)) ** 0.5 if len(rets) > 20 else None
-                move = sd * math.sqrt(63) * 0.8 if sd else None                  # 평소 석 달 움직임(오르거나 내릴 때 평균 크기)
+                move = sd * math.sqrt(21) * 0.8 if sd else None                  # 평소 한 달 움직임(오르거나 내릴 때 평균 크기, 2026-11-29 석 달→한 달)
                 p = x['p'] / 100; up = x['target'] / cur - 1; dn = x['stop'] / cur - 1
                 f = fd.get('A' + x['code']) or {}
                 r = {'code': x['code'], 'sym': syms[(mk, x['code'])], 'p_up': x['p'], 'cur': round(cur, 2),
@@ -137,6 +206,16 @@ def main(argv):
                 z['both'] = z['code'] in both
     if len(miss) > 8:
         sys.exit('★ 시세를 받지 못한 종목 %d개(%s…) — 쓰지 않음' % (len(miss), ', '.join(miss[:5])))
+    if chk:
+        errs, warns = check_picks(P, res, miss)
+        for w in warns:
+            print('· 참고:', w)
+        if errs:
+            print('★ 점검 실패 %d건 — top20.json을 쓰지 않았다. picks.json을 고쳐 다시 돌린다' % len(errs))
+            for e in errs[:40]:
+                print('  -', e)
+            return 1
+        print('점검 통과 — 목록 %s' % ', '.join('%s %s %d개' % (mk, '안정형' if t == 'stable' else '적극형', len(res[mk][t])) for mk in ('kr', 'us') for t in ('stable', 'aggressive')))
     M = dict(P['meta']); M.update(version=4, record_date=dt.datetime.now(KST).date().isoformat(), stale=miss,
                                   basis='가격 국장 %s, 미장 %s 기준' % (last.get('kr', '-'), last.get('us', '-')))
     M.pop('dash', None)

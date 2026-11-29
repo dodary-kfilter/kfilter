@@ -6,7 +6,9 @@
   - 번들(tools/bundle.py)을 국장·미장 한 번씩 돌려 머리 줄(#거시·#시장·#미국시장·#미국 심리·신용·#환율·유가·시장 뉴스)과
     지수·자산 자료 카드(시황 종합과 같은 대용 ETF 7개 — 가격 위치·거래량·수급·분배금·공매도)를 가져온다(2026-11-25)
   - 지정학·정책 뉴스 제목(최근 2일): 휴전·공습·관세·금리·수출 규제 등 — 판단을 바꿀 사건을 놓치지 않으려고
-  - TOP 20 판단 종목(top20/picks.json) 80개의 지금 가격·1일·5일 등락·판단 때 대비·목표까지·손절까지·도달 여부
+  - 후보 표 전체와 지금 TOP 20의 가격(야후 6개월 일봉 한 번): 지금·1일·5일·1개월 등락·평소 한 달 움직임(2026-11-29) —
+    TOP 20은 매일 대상과 목표가를 새로 잡으므로(절차서 4~6단계) 판단은 이 '지금' 가격에서 숫자를 잡는다. /tmp/kf_px.json에 써 두면
+    8단계 점검(top20/tools/build.py --check)이 picks.json의 ref가 오늘 가격인지 견준다. 지금 TOP 20의 지난 숫자는 비교용으로만 찍는다
   - 깔때기 재료(2026-11-03): 재료가 오래됐으면 여기서 새로 받고(업종 추세·공시 사건은 매번, 미장 재무는 20시간 넘으면),
     거르기(tools/funnel_screen.py)를 돌려 업종 점수·후보 표·공시 사건·기업 노트 현황을 붙인다
   - 지표 판(점수판, 2026-11-26): 주요 지수 8개(S&P 500·나스닥·필라델피아 반도체·코스피·코스닥·니케이·대만 가권·중국 상해, 2026-11-27)와
@@ -15,7 +17,7 @@
     판단도 같은 값을 보도록 출력에도 찍는다. 저장소 밖(/tmp)에 쓰는 건 판단 커밋에 섞이지 않게(판단 반영 워크플로가 허용 파일만 옮긴다)
 받지 못한 것은 '확인 불가'로 적고 멈추지 않는다.
 """
-import csv, html, io, json, os, re, subprocess, sys, time, datetime as dt, urllib.request, urllib.parse
+import csv, html, io, json, math, os, re, subprocess, sys, time, datetime as dt, urllib.request, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -31,6 +33,7 @@ CARD_US = ('#시세', '#가격', '#분할·배당', '#기관·공매도·내부�
 NEWS_KO = ['휴전', '이란 공습', '관세', '연준 금리', '한국은행 금리', '반도체 수출 규제', '코스피 외국인']
 NEWS_EN = ['ceasefire', 'Fed rate decision', 'tariffs', 'AI capex', 'oil prices']
 DASH_TMP = '/tmp/kf_dash.json'
+PX_TMP = '/tmp/kf_px.json'                 # 오늘 판단에 쓴 가격 — build.py --check가 ref와 견준다
 RAW = 'https://raw.githubusercontent.com/dodary-kfilter/kfilter/main'
 TREASURY = ('https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/%d/all'
             '?type=daily_treasury_yield_curve&field_tdr_date_value=%d&page&_format=csv')
@@ -92,15 +95,63 @@ def news(q, en=False):
     return out
 
 
-def price(sym):
-    t = get('https://query1.finance.yahoo.com/v8/finance/chart/%s?range=1mo&interval=1d' % urllib.parse.quote(sym))
+def hist(sym):
+    """야후 6개월 일봉 한 번 → 지금 가격·1일·5일·1개월(21거래일) 등락·평소 한 달 움직임. 못 받으면 None
+    지금 가격은 top20/tools/build.py와 같은 방식(마지막 종가, 비어 있으면 장중 가격)이라 판단의 ref와 계산이 같은 값을 본다.
+    평소 한 달 움직임 = 최근 120거래일 일별 흔들림(로그 수익률의 표준편차) × √21 × 0.8 — 한 달 동안 오르거나 내릴 때 보통 움직이는 크기(%)"""
+    t = get('https://query1.finance.yahoo.com/v8/finance/chart/%s?range=6mo&interval=1d' % urllib.parse.quote(sym))
     try:
-        r = json.loads(t)['chart']['result'][0]; c = [v for v in r['indicators']['quote'][0]['close'] if v]
-        m = r.get('meta') or {}
-        cur = m.get('regularMarketPrice') or c[-1]
-        return cur, (cur / c[-2] - 1) * 100 if len(c) > 1 else None, (cur / c[-6] - 1) * 100 if len(c) > 5 else None
+        r = json.loads(t)['chart']['result'][0]; close = list(r['indicators']['quote'][0]['close']); m = r.get('meta') or {}
+        if close and close[-1] is None and m.get('regularMarketPrice'):
+            close[-1] = m['regularMarketPrice']
+        c = [v for v in close if v]
+        if not c:
+            return None
+        cur = c[-1]
+        ch = lambda n: round((cur / c[-1 - n] - 1) * 100, 1) if len(c) > n else None
+        rets = [math.log(c[i + 1] / c[i]) for i in range(max(0, len(c) - 121), len(c) - 1)]
+        mv = None
+        if len(rets) > 20:
+            mu = sum(rets) / len(rets)
+            mv = round(((sum((x - mu) ** 2 for x in rets) / (len(rets) - 1)) ** 0.5) * math.sqrt(21) * 0.8 * 100, 1)
+        return {'cur': round(cur, 2), 'd1': ch(1), 'd5': ch(5), 'r1m': ch(21), 'mv': mv}
     except Exception:
         return None
+
+
+def kr_sym(code, fd, kf, kosdaq):
+    """국장 야후 기호 — 시장(코스피 .KS·코스닥 .KQ)은 build.py와 같은 순서로: 재무 캐시 → 깔때기 숫자 → 시총 목록"""
+    m = (fd.get('A' + code) or {}).get('market') or (kf.get(code) or {}).get('market') or ('KOSDAQ' if code in kosdaq else 'KOSPI')
+    return code + ('.KQ' if m == 'KOSDAQ' else '.KS')
+
+
+def fetch_prices(P):
+    """후보 표 전체 + 지금 TOP 20의 가격 — {mk: {code: hist()}}. 판단은 이 '지금' 가격에서 목표가·손절가를 새로 잡고 ref로 적는다.
+    /tmp/kf_px.json에도 써 둔다 — 8단계 점검(build.py --check)이 ref가 오늘 가격인지 이것과 견준다(저장소 밖이라 커밋에 섞이지 않는다)"""
+    L = lambda p_: json.load(open(os.path.join(ROOT, p_), encoding='utf-8')) if os.path.exists(os.path.join(ROOT, p_)) else {}
+    C, kf = L('lists/candidates.json'), (L('lists/kr_fund.json').get('items') or {})
+    fd = L('cache/fundamentals.json').get('data') or {}
+    kosdaq = {x['code'] for x in (L('lists/mcap.json').get('kosdaq') or [])}
+    codes = {mk: [r['code'] for r in (C.get(mk) or [])] for mk in ('kr', 'us')}
+    for mk in ('kr', 'us'):
+        for t in ('stable', 'aggressive'):
+            for x in ((P.get(mk) or {}).get(t) or []):
+                if x['code'] not in codes[mk]:
+                    codes[mk].append(x['code'])
+    jobs = [(mk, c, kr_sym(c, fd, kf, kosdaq) if mk == 'kr' else c.replace('.', '-')) for mk in ('kr', 'us') for c in codes[mk]]
+    with ThreadPoolExecutor(8) as ex:
+        got = list(ex.map(lambda j: hist(j[2]), jobs))
+    out = {'at': dt.datetime.now(KST).strftime('%Y-%m-%d %H:%M'), 'kr': {}, 'us': {}}
+    for (mk, c, sym), h in zip(jobs, got):
+        if h:
+            h['sym'] = sym; out[mk][c] = h
+    try:
+        with open(PX_TMP, 'w', encoding='utf-8') as f:
+            json.dump(out, f, ensure_ascii=False)
+    except Exception:
+        pass
+    out['miss'] = ['%s %s' % (mk, c) for (mk, c, _), h in zip(jobs, got) if not h]
+    return out
 
 
 def head_json(text, key):
@@ -381,7 +432,14 @@ def note_info(mk, code):
     return m.group(1) if m else '있음'
 
 
-def print_funnel():
+def px_s(v, mk):
+    """판단이 ref로 그대로 옮겨 적을 가격 — 국장 원 정수, 미장 달러 소수 둘째 자리(쉼표 없음)"""
+    if not isinstance(v, (int, float)): return '확인 불가'
+    return '%d' % round(v) if mk == 'kr' else '%.2f' % v
+
+
+def print_funnel(PX=None):
+    PX = PX or {}
     C = {}
     try:
         C = json.load(open(os.path.join(ROOT, 'lists', 'candidates.json'), encoding='utf-8'))
@@ -393,31 +451,37 @@ def print_funnel():
         for x in (C.get('sectors') or {}).get(mk) or []:
             print('%s|%s|%.0f|%s|%s|%s|%s|%s|%s' % (mk, x['name'], x['score'], fmt(x.get('rs3m'), pct=True), fmt(x.get('rs1m'), pct=True), fmt(x.get('r3m'), pct=True),
                                                   fmt(x.get('hi52')), '예' if x.get('above_ma200') else '아니오', fmt(x.get('growth_med'))))
-    print('\n## 후보 (거르기 결과 — 지금 TOP 20 전부 + 안정형·적극형 새 후보 상위 30씩 + 꼭 볼 것). 노트=기업 노트 마지막 업데이트')
+    print('\n## 후보 — 오늘 판단할 대상 전부(지금 TOP 20 + 새 후보 60 + 꼭 볼 것). 지금 TOP 20도 새 후보와 같은 줄에서 오늘 가격으로 다시 판정한다(절차서 4~6단계)')
+    print('지금=오늘 판단에 쓰는 가격(목표가·손절가를 이 가격에서 잡고 picks.json의 ref로 그대로 적는다) · 한 달 움직임=평소 한 달 동안 오르거나 내릴 때 보통 움직이는 크기(목표가·손절가 거리의 잣대)'
+          ' · 안정·적극=코드의 거르기 점수(재료일 뿐) · 노트=기업 노트 마지막 업데이트')
     for mk in ('us', 'kr'):
         if mk == 'us':
-            print('시장|코드|이름|업종(점수)|안정|적극|지금 TOP20|뽑힌 이유|매출 성장%|최근 분기 성장%|영업이익률%|EV/EBIT|PER|3개월%|고점 대비%|애널|13F|사건|노트')
+            print('시장|코드|이름|업종(점수)|안정|적극|지금 TOP20|뽑힌 이유|지금|1일%|5일%|1개월%|3개월%|한 달 움직임±%|고점 대비%|매출 성장%|최근 분기 성장%|영업이익률%|PER|애널|13F|사건|노트')
         else:
-            print('시장|코드|이름|업종(점수)|안정|적극|지금 TOP20|뽑힌 이유|매출 성장%|영업이익률%(업종)|EV/EBIT(업종)|PER|1개월%|6개월%|고점 대비%|외국인|기관|사건|노트')
+            print('시장|코드|이름|업종(점수)|안정|적극|지금 TOP20|뽑힌 이유|지금|1일%|5일%|1개월%|6개월%|한 달 움직임±%|고점 대비%|외국인|기관|매출 성장%|영업이익률%(업종)|PER|사건|노트')
         for r in (C.get(mk) or []):
-            f = r.get('facts') or {}
+            f = r.get('facts') or {}; h = (PX.get(mk) or {}).get(r['code']) or {}
             mem = {'stable': '안정형', 'aggressive': '적극형'}.get(r.get('member'), '-')
             why = '·'.join(w.replace(' 점수 상위', '').replace('(사건·애널·13F·동시 수급)', '') for w in r.get('why_pick') or [])
             ev = '; '.join('%s %s' % (e['date'][5:], e['kind']) for e in (r.get('events') or [])[:3]) or '-'
             sec = '%s(%s)' % (r.get('bucket') or '-', fmt(r.get('sector_score'), 0))
+            px = '%s|%s|%s|%s' % (px_s(h.get('cur'), mk), fmt(h.get('d1'), pct=True), fmt(h.get('d5'), pct=True), fmt(h.get('r1m'), pct=True))
+            mv = fmt(h.get('mv'))
             if r.get('no_numbers'):
-                print('%s|%s|%s|%s|-|-|%s|%s|숫자 없음(적자이거나 목록 밖) — 번들로 볼 것|%s|%s' % (mk, r['code'], r.get('name') or '', sec, mem, why, ev, note_info(mk, r['code']))); continue
+                print('%s|%s|%s|%s|-|-|%s|%s|%s|-|%s|-|숫자 없음(적자이거나 목록 밖) — 번들로 볼 것|%s|%s' % (mk, r['code'], r.get('name') or '', sec, mem, why, px, mv, ev, note_info(mk, r['code']))); continue
             if mk == 'us':
-                print('us|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s' % (
-                    r['code'], r.get('name'), sec, fmt(r.get('stable'), 0), fmt(r.get('aggressive'), 0), mem, why,
-                    fmt(f.get('rev_g')), fmt(f.get('rev_q_yoy')), fmt(f.get('op_margin')), fmt(f.get('ev_ebit')), fmt(f.get('per')),
-                    fmt(f.get('r3m'), pct=True), fmt(f.get('hi52')), r.get('analysts') or 0, ','.join(r.get('f13') or []) or '-', ev, note_info(mk, r['code'])))
+                print('us|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s' % (
+                    r['code'], r.get('name'), sec, fmt(r.get('stable'), 0), fmt(r.get('aggressive'), 0), mem, why, px,
+                    fmt(f.get('r3m'), pct=True), mv, fmt(f.get('hi52')),
+                    fmt(f.get('rev_g')), fmt(f.get('rev_q_yoy')), fmt(f.get('op_margin')), fmt(f.get('per')),
+                    r.get('analysts') or 0, ','.join(r.get('f13') or []) or '-', ev, note_info(mk, r['code'])))
             else:
-                print('kr|%s|%s|%s|%s|%s|%s|%s|%s|%s(%s)|%s(%s)|%s|%s|%s|%s|%s|%s|%s|%s' % (
-                    r['code'], r.get('name'), sec, fmt(r.get('stable'), 0), fmt(r.get('aggressive'), 0), mem, why,
-                    fmt(f.get('sales_growth')), fmt(f.get('opm_recent')), fmt(f.get('sector_opm')), fmt(f.get('ev_ebit')), fmt(f.get('sector_ev_ebit')),
-                    fmt(f.get('per')), fmt(f.get('r1'), pct=True), fmt(f.get('r6'), pct=True), fmt(f.get('dd_close')),
-                    f.get('f_buydays') or '-', f.get('p_buydays') or '-', ev, note_info(mk, r['code'])))
+                print('kr|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s(%s)|%s|%s|%s' % (
+                    r['code'], r.get('name'), sec, fmt(r.get('stable'), 0), fmt(r.get('aggressive'), 0), mem, why, px,
+                    fmt(f.get('r6'), pct=True), mv, fmt(f.get('dd_close')), f.get('f_buydays') or '-', f.get('p_buydays') or '-',
+                    fmt(f.get('sales_growth')), fmt(f.get('opm_recent')), fmt(f.get('sector_opm')), fmt(f.get('per')), ev, note_info(mk, r['code'])))
+    if PX.get('miss'):
+        print('가격을 받지 못한 종목(오늘 숫자를 잡을 수 없으니 넣지 않는다): ' + ', '.join(PX['miss']))
     try:
         E = json.load(open(os.path.join(ROOT, 'lists', 'events.json'), encoding='utf-8'))
         big = ('합병', '인수', '공개매수', '양수도', '분할', '지배권', '공급계약', '계약 해지', '파산', '정정', '상장 유지')
@@ -480,11 +544,14 @@ def main():
     print('## 깔때기 재료 새로 받기')
     for l in refresh_materials():
         print('- ' + l)
+    P = json.load(open(os.path.join(ROOT, 'top20', 'picks.json'), encoding='utf-8'))
     with ThreadPoolExecutor(4) as ex:
         fk = ex.submit(bundle, ['kr'] + IDX_KR + ['--brief']); fu = ex.submit(bundle, ['us'] + IDX_US)
+        fp = ex.submit(fetch_prices, P)
         fn = [ex.submit(news, q) for q in NEWS_KO] + [ex.submit(news, q, True) for q in NEWS_EN]
         kr, us = fk.result(), fu.result()
         nw = [f.result() for f in fn]
+        PX = fp.result()
     dash = dash_snapshot(kr, us)
     try:
         with open(DASH_TMP, 'w', encoding='utf-8') as f:
@@ -509,35 +576,27 @@ def main():
     print('\n## 지정학·정책 뉴스 제목(최근 2일)')
     for q, items in zip(NEWS_KO + NEWS_EN, nw):
         print('- %s: %s' % (q, ' / '.join(items) if items else '없음'))
-    P = json.load(open(os.path.join(ROOT, 'top20', 'picks.json'), encoding='utf-8'))
-    fd = {}
+    C = {}
     try:
-        fd = json.load(open(os.path.join(ROOT, 'cache', 'fundamentals.json'), encoding='utf-8')).get('data') or {}
+        C = json.load(open(os.path.join(ROOT, 'lists', 'candidates.json'), encoding='utf-8'))
     except Exception:
         pass
-    rows = []
+    nm = {(mk, r['code']): r.get('name') or '' for mk in ('kr', 'us') for r in (C.get(mk) or [])}
+    print('\n## 지금 TOP 20의 지난 판단 숫자 — 판단 %s (%s). 오늘은 이 숫자를 가져가지 않는다:' % (P['meta'].get('judged_at') or P['meta'].get('judged'), P['meta'].get('by', ''))
+          + ' 아래 후보 표의 \'지금\' 가격에서 상승 확률·목표가·손절가를 전부 새로 잡는다. 목표가에 닿았거나 많이 올랐다는 것만으로 빼거나 남기지 않는다')
+    print('시장|목록|코드|이름|지난 확률|지난 목표가|지난 손절가|지난 판단 가격(ref)|판단 뒤%|지금')
     for mk in ('kr', 'us'):
         for t in ('stable', 'aggressive'):
             for x in P[mk][t]:
-                sym = (x['code'] + ('.KQ' if (fd.get('A' + x['code']) or {}).get('market') == 'KOSDAQ' else '.KS')) if mk == 'kr' else x['code'].replace('.', '-')
-                rows.append((mk, t, x, sym))
-    with ThreadPoolExecutor(8) as ex:
-        px = list(ex.map(lambda r: price(r[3]), rows))
-    print('\n## TOP 20 판단 종목 상태 — 판단일 %s (%s)' % (P['meta'].get('judged_at') or P['meta'].get('judged'), P['meta'].get('by', '')))
-    print('시장|목록|코드|이름|확률|지금|1일%|5일%|판단 때 대비%|목표까지%|손절까지%|상태')
-    for (mk, t, x, sym), p in zip(rows, px):
-        nm = (fd.get('A' + x['code']) or {}).get('name', '') if mk == 'kr' else ''
-        if not p:
-            print('%s|%s|%s|%s|%s|확인 불가' % (mk, '안정형' if t == 'stable' else '적극형', x['code'], nm, x['p'])); continue
-        cur, d1, d5 = p
-        hit = '목표 도달' if cur >= x['target'] else ('손절 도달' if cur <= x['stop'] else '')
-        f = lambda v: '%+.1f' % v if v is not None else '-'
-        print('%s|%s|%s|%s|%d|%s|%s|%s|%s|%s|%s|%s' % (mk, '안정형' if t == 'stable' else '적극형', x['code'], nm, x['p'], round(cur, 2), f(d1), f(d5),
-              f((cur / x['ref'] - 1) * 100 if x.get('ref') else None), f((x['target'] / cur - 1) * 100), f((x['stop'] / cur - 1) * 100), hit))
+                h = (PX.get(mk) or {}).get(x['code']) or {}
+                cur = h.get('cur')
+                since = '%+.1f' % ((cur / x['ref'] - 1) * 100) if cur and x.get('ref') else '-'
+                print('%s|%s|%s|%s|%s|%s|%s|%s|%s|%s' % (mk, '안정형' if t == 'stable' else '적극형', x['code'], nm.get((mk, x['code']), ''), x['p'],
+                                                        px_s(x['target'], mk), px_s(x['stop'], mk), px_s(x.get('ref'), mk), since, px_s(cur, mk)))
     print('\n## 지난 판단 요지')
     print('국장:', P['meta'].get('view_kr', '')); print('미장:', P['meta'].get('view_us', ''))
     print('지난 변경:', ' / '.join(P['meta'].get('changes') or []) or '없음')
-    print_funnel()
+    print_funnel(PX)
 
 
 if __name__ == '__main__':

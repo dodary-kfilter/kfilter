@@ -10,9 +10,11 @@
   업종 점수   = 0.4·3개월 지수 대비 초과 + 0.2·1개월 초과 + 0.2·추세(50·200일선 위) + 0.2·업종 기업들의 매출 성장 중앙값
   기업 부분   수익성(업종 대비 영업이익률)·성장(매출·이익)·가치(업종 대비 기업가치 배수, 낮을수록 높은 점수)
              추세(3·6개월 수익률·이동평균선)·안정(변동성·고점 대비 낙폭이 작을수록)·돈의 흐름(미장 애널·13F, 국장 외국인·기관)
-  안정형 점수 = 0.75 × (0.30 수익성 + 0.20 가치 + 0.15 성장 + 0.15 추세 + 0.20 안정) + 0.25 × 업종 점수 + 사건 가감
-  적극형 점수 = 0.75 × (0.30 성장 + 0.25 추세 + 0.15 수익성 + 0.10 가치 + 0.20 돈의 흐름) + 0.25 × 업종 점수 + 사건 가감
-후보 = 지금 TOP 20 전부 + 안정형 새 후보 상위 30 + 적극형 새 후보 상위 30 + 꼭 볼 것(중대 공시 사건·애널 다수·13F 신규·국장 동시 매수, 최대 15)
+  안정형 점수 = 0.75 × (0.30 추세 + 0.25 안정 + 0.20 수익성 + 0.15 돈의 흐름 + 0.10 성장) + 0.25 × 업종 점수 + 사건 가감
+  적극형 점수 = 0.75 × (0.35 추세 + 0.25 돈의 흐름 + 0.25 성장 + 0.15 수익성) + 0.25 × 업종 점수 + 사건 가감
+  (2026-11-29 TOP 20을 한 달 단기 매수 목록으로 바꾸며 가치를 뺐다 — 업종 대비 배수는 한 달 안에 거의 움직이지 않는다.
+   예전 안정형 점수는 수익성·가치·안정에 70%를 실어 싸고 덜 흔들리는 방어주를 먼저 올렸다. 가치 점수 parts['가치']는 표에만 남긴다)
+후보 = 지금 TOP 20 전부 + 새 후보 60(안정형·적극형 점수 순위를 번갈아) + 꼭 볼 것(중대 공시 사건·애널 다수·13F 신규·국장 동시 매수, 최대 15)
 국장 새 후보는 코스피 200·코스닥 150 기업만(거래가 충분해야 판단대로 사고팔 수 있다), 안정형 새 후보는 시총 1조원 이상만 — 지금 TOP 20은 조건과 상관없이 남긴다
 코드는 줄 세우기의 재료만 만든다 — 업종이 국면에 맞는지, 기업의 특성·개성, 수익 예상과 최종 순위는 매일 판단(Claude)이 정한다.
 """
@@ -60,6 +62,16 @@ def kr_bucket(x):
         if x.get('sector') in names:
             return b
     return None
+
+
+def stable_score(parts, sc, adj):
+    """안정형 — 한 달 안에 흔들림 적게 오를 종목: 추세·안정 먼저, 수익성은 버팀목 (2026-11-29)"""
+    return 0.75 * (0.30 * parts['추세'] + 0.25 * parts['안정'] + 0.20 * parts['수익성'] + 0.15 * parts['돈의 흐름'] + 0.10 * parts['성장']) + 0.25 * sc + adj
+
+
+def aggressive_score(parts, sc, adj):
+    """적극형 — 한 달 안에 크게 오를 종목: 추세·돈의 흐름·성장 (2026-11-29)"""
+    return 0.75 * (0.35 * parts['추세'] + 0.25 * parts['돈의 흐름'] + 0.25 * parts['성장'] + 0.15 * parts['수익성']) + 0.25 * sc + adj
 
 
 def pct_map(vals):
@@ -174,8 +186,8 @@ def main():
                  '추세': round(0.4 * p(T3, t) + 0.3 * p(T6, t) + 0.3 * ma, 1), '안정': p(VOL, t), '돈의 흐름': p(FL, t)}
         evs = ev_us.get(t, [])
         adj = -8 if any(any(n in e['kind'] for n in NEG_US) for e in evs) else 0
-        s_ = 0.75 * (0.30 * parts['수익성'] + 0.20 * parts['가치'] + 0.15 * parts['성장'] + 0.15 * parts['추세'] + 0.20 * parts['안정']) + 0.25 * sc + adj
-        a_ = 0.75 * (0.30 * parts['성장'] + 0.25 * parts['추세'] + 0.15 * parts['수익성'] + 0.10 * parts['가치'] + 0.20 * parts['돈의 흐름']) + 0.25 * sc + adj
+        s_ = stable_score(parts, sc, adj)
+        a_ = aggressive_score(parts, sc, adj)
         an = ana.get(t) or {}
         rows.append({'code': t, 'name': x.get('name'), 'bucket': (us_sec.get(x['_b']) or {}).get('name') or x.get('sector'), 'sector_score': sc,
                      'stable': round(s_, 1), 'aggressive': round(a_, 1), 'parts': parts, 'member': mem.get(t),
@@ -214,8 +226,8 @@ def main():
                  '추세': round(0.4 * p(T6, c) + 0.3 * p(T1, c) + 0.3 * (100 if x.get('daily_aligned') else 30), 1), '안정': p(DD, c), '돈의 흐름': p(FL, c)}
         evs = ev_kr.get(c, [])
         adj = (5 if any(e['kind'] in POS_KR for e in evs) else 0) - (8 if any(e['kind'] in NEG_KR for e in evs) else 0)
-        s_ = 0.75 * (0.30 * parts['수익성'] + 0.20 * parts['가치'] + 0.15 * parts['성장'] + 0.15 * parts['추세'] + 0.20 * parts['안정']) + 0.25 * sc + adj
-        a_ = 0.75 * (0.30 * parts['성장'] + 0.25 * parts['추세'] + 0.15 * parts['수익성'] + 0.10 * parts['가치'] + 0.20 * parts['돈의 흐름']) + 0.25 * sc + adj
+        s_ = stable_score(parts, sc, adj)
+        a_ = aggressive_score(parts, sc, adj)
         rows.append({'code': c, 'name': x.get('name'), 'bucket': x['_b'] or x.get('sector'), 'sector_score': sc,
                      'stable': round(s_, 1), 'aggressive': round(a_, 1), 'parts': parts, 'member': mem.get(c),
                      'events': evs, 'both_flow': c in both,
@@ -253,24 +265,37 @@ def main():
     return 0
 
 
-def pick(rows, mem, must):
-    """후보 고르기 — 지금 TOP 20 전부 + 안정형·적극형 새 후보 상위 30씩 + 꼭 볼 것(최대 15)"""
+def pick(rows, mem, must, new_n=60):
+    """후보 고르기 — 지금 TOP 20 전부(매일 새 후보와 같은 줄에서 다시 판정) + 새 후보 60개 + 꼭 볼 것(최대 15)
+    새 후보는 안정형·적극형 점수 순위를 한 자리씩 번갈아 내려가며 60개를 채운다 — 두 점수가 모두 추세에 기대
+    겹치는 종목이 많아져도 새 후보 수가 줄지 않게(2026-11-29, 예전엔 상위 30씩이라 겹친 만큼 후보가 줄었다)"""
     keep = {}
     for r in rows:
         if r['member']:
             keep[r['code']] = (r, ['지금 TOP 20'])
     new = [r for r in rows if not r['member'] and r['stable'] is not None]
-    for key, lab in (('stable', '안정형 점수 상위'), ('aggressive', '적극형 점수 상위')):
-        pool = [r for r in new if not (key == 'stable' and r.get('stable_rank_off'))]
-        for r in sorted(pool, key=lambda r: r[key], reverse=True)[:30]:
-            keep.setdefault(r['code'], (r, []))[1].append(lab)
+    ranked = ((sorted([r for r in new if not r.get('stable_rank_off')], key=lambda r: r['stable'], reverse=True), '안정형 점수 상위'),
+              (sorted(new, key=lambda r: r['aggressive'], reverse=True), '적극형 점수 상위'))
+    n_new, i = 0, 0
+    while n_new < new_n and any(i < len(L) for L, _ in ranked):
+        for L, lab in ranked:
+            if i >= len(L):
+                continue
+            r = L[i]
+            if r['code'] in keep:
+                if lab not in keep[r['code']][1]:
+                    keep[r['code']][1].append(lab)
+            elif n_new < new_n:
+                keep[r['code']] = (r, [lab]); n_new += 1
+        i += 1
     extra = [r for r in rows if r['code'] not in keep and must(r)]
     extra.sort(key=lambda r: max(r['stable'] or 0, r['aggressive'] or 0), reverse=True)
     for r in extra[:15]:
         keep[r['code']] = (r, ['꼭 볼 것(사건·애널·13F·동시 수급)'])
+    order = ['지금 TOP 20', '안정형 점수 상위', '적극형 점수 상위', '꼭 볼 것(사건·애널·13F·동시 수급)']
     out = []
     for r, why in keep.values():
-        r = dict(r); r['why_pick'] = why
+        r = dict(r); r['why_pick'] = sorted(why, key=lambda w: order.index(w) if w in order else 9)
         out.append(r)
     out.sort(key=lambda r: max(r['stable'] or 0, r['aggressive'] or 0), reverse=True)
     return out
