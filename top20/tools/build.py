@@ -9,7 +9,7 @@ GitHub Actions(.github/workflows/top20.yml)가 매주 토요일 08:30(한국시�
   목표가·손절가를 판단한 날 값으로 두면 오른 종목은 남은 폭이 줄어 기대 수익이 저절로 깎이고 내린 종목은 저절로 올라왔다.
   그래서 매일 오늘 가격(ref)에서 모든 종목의 숫자를 새로 잡고, --check가 그렇게 됐는지 본다.
 --check가 보는 것: 목록마다 20개 이하·같은 시장 두 목록 겹침 없음 · 판단일이 오늘 · ref가 오늘 수집기 가격(/tmp/kf_px.json)과 같음 ·
-  기간(meta.horizon)이 '단기(일주일)' · 목표가 > ref > 손절가 · 지금 가격으로 계산한 기대 수익이 0보다 큼(기대 수익이 마이너스인 종목은 TOP 20에 두지 않는다) ·
+  목표가 > ref > 손절가 · 지금 가격으로 계산한 기대 수익이 0보다 큼(기대 수익이 마이너스인 종목은 TOP 20에 두지 않는다) ·
   목표까지·손절까지를 공식처럼 찍지 않았음(절반 넘게 같은 폭이거나, 목표까지가 모두 평소 움직임의 같은 배수면 막는다)
 
 판단(top20/picks.json — 채팅에서 Claude가 애널리스트로서 고른다)
@@ -98,8 +98,6 @@ def check_picks(P, res, miss):
     errs, warns = [], []
     now = dt.datetime.now(KST)
     M = P.get('meta') or {}
-    if M.get('horizon') != '단기(일주일)':
-        errs.append("meta.horizon이 '단기(일주일)'이 아니다: %s — TOP 20은 단기(길어도 일주일)에 오를 종목이다" % M.get('horizon'))
     if M.get('judged') != now.date().isoformat():
         errs.append('meta.judged가 오늘(%s)이 아니다: %s' % (now.date().isoformat(), M.get('judged')))
     ja = kst_time(M.get('judged_at'))

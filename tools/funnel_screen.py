@@ -4,7 +4,7 @@
 사용: python3 tools/funnel_screen.py      → lists/candidates.json (1초 안팎, 자료 파일만 읽는다)
 입력: lists/sectors.json(업종 추세) · us_fund.json · kr_fund.json(기업 숫자) · events.json(공시 사건)
       analyst.json(상위 애널 매수) · 13f/최근분기.json(슈퍼투자자) · data.json(국장 외국인·기관 동시 매수)
-      top20/picks.json(지금 TOP 20 — 언제나 후보에 넣어 새 후보와 같은 줄에서 다시 견준다)
+      (어제 TOP 20은 넣어 주지 않는다 — 후보는 매일 시장 전체에서 새로 뽑는다, 2026-11-29)
 
 점수(모두 같은 시장 안에서의 백분위 0~100, 자료가 없으면 50)
   업종 점수   = 0.4·3개월 지수 대비 초과 + 0.2·1개월 초과 + 0.2·추세(50·200일선 위) + 0.2·업종 기업들의 매출 성장 중앙값
@@ -14,8 +14,8 @@
   적극형 점수 = 0.75 × (0.35 추세 + 0.25 돈의 흐름 + 0.25 성장 + 0.15 수익성) + 0.25 × 업종 점수 + 사건 가감
   (2026-11-29 TOP 20을 단기 목록(길어도 일주일 안에 오를 종목)으로 바꾸며 가치를 뺐다 — 업종 대비 배수는 며칠 사이에 움직이지 않는다.
    예전 안정형 점수는 수익성·가치·안정에 70%를 실어 싸고 덜 흔들리는 방어주를 먼저 올렸다. 가치 점수 parts['가치']는 표에만 남긴다)
-후보 = 지금 TOP 20 전부 + 새 후보 60(안정형·적극형 점수 순위를 번갈아) + 꼭 볼 것(중대 공시 사건·애널 다수·13F 신규·국장 동시 매수, 최대 15)
-국장 새 후보는 코스피 200·코스닥 150 기업만(거래가 충분해야 판단대로 사고팔 수 있다), 안정형 새 후보는 시총 1조원 이상만 — 지금 TOP 20은 조건과 상관없이 남긴다
+후보 = 새 후보 100(안정형·적극형 점수 순위를 번갈아) + 꼭 볼 것(중대 공시 사건·애널 다수·13F 신규·국장 동시 매수, 최대 15)
+국장 새 후보는 코스피 200·코스닥 150 기업만(거래가 충분해야 판단대로 사고팔 수 있다), 안정형 새 후보는 시총 1조원 이상만
 코드는 줄 세우기의 재료만 만든다 — 업종이 국면에 맞는지, 기업의 특성·개성, 수익 예상과 최종 순위는 매일 판단(Claude)이 정한다.
 """
 import json, os, glob, datetime as dt, statistics as st
@@ -123,7 +123,7 @@ def members(P, mk):
 
 def main():
     S, US, KR, E = J('lists/sectors.json'), J('lists/us_fund.json'), J('lists/kr_fund.json'), J('lists/events.json')
-    A, D, P = J('lists/analyst.json'), J('data.json'), J('top20/picks.json')
+    A, D, P = J('lists/analyst.json'), J('data.json'), {}
     F = latest_13f()
     out = {'updated': dt.datetime.now(KST).strftime('%Y-%m-%d %H:%M'), 'f13_quarter': F.get('quarter'),
            'sectors': {}, 'us': [], 'kr': [], 'notes': []}
@@ -232,11 +232,6 @@ def main():
                      'stable': round(s_, 1), 'aggressive': round(a_, 1), 'parts': parts, 'member': mem.get(c),
                      'events': evs, 'both_flow': c in both,
                      'facts': {k: x.get(k) for k in ('mcap', 'per', 'pbr', 'opm_recent', 'sector_opm', 'sales_growth', 'eps_growth', 'roe_ann', 'ev_ebit', 'sector_ev_ebit', 'r1', 'r6', 'dd_close', 'f_buydays', 'p_buydays')}})
-    # TOP 20 국장 종목 중 흑자 목록(kr_fund)에 없는 것(적자 성장주 등)도 후보에 남긴다 — 숫자는 Claude가 번들로 본다
-    for c, t in mem.items():
-        if c not in KI:
-            rows.append({'code': c, 'name': None, 'bucket': None, 'sector_score': None, 'stable': None, 'aggressive': None, 'parts': {},
-                         'member': t, 'events': ev_kr.get(c, []), 'both_flow': c in both, 'facts': {}, 'no_numbers': True})
     for c, evs in ev_kr.items():                                    # 흑자 목록 밖이라도 중대 공시가 난 기업은 꼭 볼 것으로
         if c not in KI and c not in mem and any(e['kind'] in BIG_KR for e in evs):
             rows.append({'code': c, 'name': None, 'bucket': None, 'sector_score': None, 'stable': None, 'aggressive': None, 'parts': {},
@@ -265,10 +260,10 @@ def main():
     return 0
 
 
-def pick(rows, mem, must, new_n=60):
-    """후보 고르기 — 지금 TOP 20 전부(매일 새 후보와 같은 줄에서 다시 판정) + 새 후보 60개 + 꼭 볼 것(최대 15)
-    새 후보는 안정형·적극형 점수 순위를 한 자리씩 번갈아 내려가며 60개를 채운다 — 두 점수가 모두 추세에 기대
-    겹치는 종목이 많아져도 새 후보 수가 줄지 않게(2026-11-29, 예전엔 상위 30씩이라 겹친 만큼 후보가 줄었다)"""
+def pick(rows, mem, must, new_n=100):
+    """후보 고르기 — 새 후보 100개 + 꼭 볼 것(최대 15). 어제 TOP 20은 넣어 주지 않는다(2026-11-29 — 판단은 매일 처음부터)
+    새 후보는 안정형·적극형 점수 순위를 한 자리씩 번갈아 내려가며 채운다 — 두 점수가 모두 추세에 기대
+    겹치는 종목이 많아져도 후보 수가 줄지 않게(예전엔 상위 30씩이라 겹친 만큼 후보가 줄었다)"""
     keep = {}
     for r in rows:
         if r['member']:
