@@ -71,8 +71,9 @@ def judge(t_done):
     if j and j >= t_done:
         print('그사이 끝난 판단(%s)이 새 자료 뒤의 것 — 다시 부르지 않음' % j.strftime('%m-%d %H:%M')); return
     now = dt.datetime.now(KST)
-    text = os.environ.get('FIRE_REASON', '').strip() or ('판단 — 사용자가 사이트에서 자료 갱신을 눌렀습니다(%s KST). 방금 새로 받은 자료로 절차서 0-4대로 검토하고 바뀐 것만 고치세요'
-                                                         '(깊이 보기는 시장마다 3개까지, 노트는 쓰지 않음). 바뀐 것이 없어도 검토 시각과 검토 줄은 남깁니다.' % now.strftime('%Y-%m-%d %H:%M'))
+    text = os.environ.get('FIRE_REASON', '').strip() or ('판단 — 사용자가 사이트에서 자료 갱신을 눌렀습니다(%s KST). 방금 새로 받은 자료로 절차서대로 판단하세요 — 시황은 0-4대로 검토해 바뀐 만큼 고치고,'
+                                                         ' TOP 20은 후보 표 전부를 다시 판정해 대상과 목표가를 오늘 가격에서 새로 잡습니다(깊이 보기는 시장마다 3개까지, 노트는 쓰지 않음).'
+                                                         ' 바뀐 것이 없어도 검토 시각과 검토 줄은 남깁니다.' % now.strftime('%Y-%m-%d %H:%M'))
     try:
         r = urllib.request.urlopen(urllib.request.Request(url, method='POST', data=json.dumps({'text': text}).encode(), headers={
             'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json', 'anthropic-version': '2023-06-01',

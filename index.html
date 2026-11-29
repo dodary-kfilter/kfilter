@@ -1463,7 +1463,7 @@ async function ghRun(){
   try{ await load(); }catch(e){}                                             // 지금 올라와 있는 최신 자료로 화면부터 바꾼다
   reviveClock(H);
   const since=new Date(Date.now()-90*1000).toISOString(), pressed=kstStr(kstNow());
-  const reason='판단 — 사용자가 사이트에서 판단 갱신을 눌렀습니다('+pressed+' KST). 방금 새로 받은 자료로 절차서 0-4대로 검토하고 바뀐 것만 고치세요(깊이 보기는 시장마다 3개까지, 노트는 쓰지 않음). 바뀐 것이 없어도 검토 시각과 검토 줄은 남깁니다.';
+  const reason='판단 — 사용자가 사이트에서 판단 갱신을 눌렀습니다('+pressed+' KST). 방금 새로 받은 자료로 절차서대로 판단하세요 — 시황은 0-4대로 검토해 바뀐 만큼 고치고, TOP 20은 후보 표 전부를 다시 판정해 대상과 목표가를 오늘 가격에서 새로 잡습니다(깊이 보기는 시장마다 3개까지, 노트는 쓰지 않음). 바뀐 것이 없어도 검토 시각과 검토 줄은 남깁니다.';
   const st=await fetch('https://api.github.com/repos/'+GH_REPO+'/actions/workflows/refresh_all.yml/dispatches',
       {method:'POST', headers:H, body:JSON.stringify({ref:'main', inputs:{judge:'true', reason}})}).then(r=>r.status).catch(()=>0);
   if(st!==204){
