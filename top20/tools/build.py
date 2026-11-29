@@ -5,11 +5,11 @@
                  python3 top20/tools/build.py --dry     # 쓰지 않고 요약만
                  python3 top20/tools/build.py --check   # 매일 판단 8단계 — 판단을 점검하고, 어긋나면 쓰지 않는다(아래)
 GitHub Actions(.github/workflows/top20.yml)가 매주 토요일 08:30(한국시간)에 돌린다 — 판단(picks.json)은 그대로, 가격만 새로.
-판단은 매일 07:30 예약 작업(tools/daily_judge.md)이 대상과 숫자를 새로 잡는다(2026-11-29 — 오늘·내일 오를 종목, 기간은 다음 두 거래일):
+판단은 매일 07:30 예약 작업(tools/daily_judge.md)이 대상과 숫자를 새로 잡는다(2026-11-29 — 단기에 오를 종목, 기간은 길어도 일주일):
   목표가·손절가를 판단한 날 값으로 두면 오른 종목은 남은 폭이 줄어 기대 수익이 저절로 깎이고 내린 종목은 저절로 올라왔다.
   그래서 매일 오늘 가격(ref)에서 모든 종목의 숫자를 새로 잡고, --check가 그렇게 됐는지 본다.
 --check가 보는 것: 목록마다 20개 이하·같은 시장 두 목록 겹침 없음 · 판단일이 오늘 · ref가 오늘 수집기 가격(/tmp/kf_px.json)과 같음 ·
-  기간(meta.horizon)이 '오늘·내일' · 목표가 > ref > 손절가 · 지금 가격으로 계산한 기대 수익이 0보다 큼(기대 수익이 마이너스인 종목은 TOP 20에 두지 않는다) ·
+  기간(meta.horizon)이 '단기(일주일)' · 목표가 > ref > 손절가 · 지금 가격으로 계산한 기대 수익이 0보다 큼(기대 수익이 마이너스인 종목은 TOP 20에 두지 않는다) ·
   목표까지·손절까지를 공식처럼 찍지 않았음(절반 넘게 같은 폭이거나, 목표까지가 모두 평소 움직임의 같은 배수면 막는다)
 
 판단(top20/picks.json — 채팅에서 Claude가 애널리스트로서 고른다)
@@ -20,7 +20,7 @@ GitHub Actions(.github/workflows/top20.yml)가 매주 토요일 08:30(한국시�
   - 기대 수익 = 상승 확률 × 오를 폭 + 하락 확률 × 내릴 폭
   - 순서: 안정형은 상승 확률 높은 순, 적극형은 기대 수익 큰 순
   - 지금 가격이 목표가 이상이면 '목표 도달', 손절가 이하면 '손절 도달' — 판단 뒤 가격이 움직였다는 표시일 뿐, 빼라는 뜻이 아니다(다음 판단이 오늘 가격에서 새로 잡는다)
-  - 점검: 목표까지의 폭이 이 종목의 평소 이틀 움직임(최근 120거래일 일봉의 흔들림 × √2 × 0.8)의 몇 배인지 — 판단이 현실적인지 보는 참고(순서에는 쓰지 않음)
+  - 점검: 목표까지의 폭이 이 종목의 평소 일주일 움직임(최근 120거래일 일봉의 흔들림 × √5 × 0.8)의 몇 배인지 — 판단이 현실적인지 보는 참고(순서에는 쓰지 않음)
 (이전 v3의 공식 계산기는 top20/tools/build_v3_formula.py — 2026-10-24 애널리스트 판단 방식으로 바꾸며 쓰지 않음)
 지표 판(meta.dash, 2026-11-26) — 사이트 시황 리포트 맨 위의 공포·탐욕·금리·환율 등. tools/daily_collect.py가 판단 자료를 모을 때
   /tmp/kf_dash.json에 쓴 것(6시간 안)을 넣고, 없으면(토요일 가격만 새로 할 때 등) 지금 top20.json에 있던 것을 그대로 둔다.
@@ -98,8 +98,8 @@ def check_picks(P, res, miss):
     errs, warns = [], []
     now = dt.datetime.now(KST)
     M = P.get('meta') or {}
-    if M.get('horizon') != '오늘·내일':
-        errs.append("meta.horizon이 '오늘·내일'이 아니다: %s — TOP 20은 오늘·내일 오를 종목이다" % M.get('horizon'))
+    if M.get('horizon') != '단기(일주일)':
+        errs.append("meta.horizon이 '단기(일주일)'이 아니다: %s — TOP 20은 단기(길어도 일주일)에 오를 종목이다" % M.get('horizon'))
     if M.get('judged') != now.date().isoformat():
         errs.append('meta.judged가 오늘(%s)이 아니다: %s' % (now.date().isoformat(), M.get('judged')))
     ja = kst_time(M.get('judged_at'))
@@ -158,7 +158,7 @@ def check_picks(P, res, miss):
         if len(sym) > len(allz) / 2:
             errs.append('목표까지와 손절까지가 같은 폭인 종목이 %d/%d개 — 오를 폭과 내릴 폭은 종목마다 각자의 근거로 따로 정한다(같으면 기대 수익이 상승 확률만 따라간다)' % (len(sym), len(allz)))
         if max(ru) - min(ru) < 0.15:
-            errs.append('목표까지가 모든 종목에서 평소 이틀 움직임의 같은 배수(%.2f~%.2f배) — 공식이 아니라 종목마다 오를 근거가 데려갈 자리로 잡는다' % (min(ru), max(ru)))
+            errs.append('목표까지가 모든 종목에서 평소 일주일 움직임의 같은 배수(%.2f~%.2f배) — 공식이 아니라 종목마다 오를 근거가 데려갈 자리로 잡는다' % (min(ru), max(ru)))
     return errs, warns
 
 
@@ -193,7 +193,7 @@ def main(argv):
                 c = [v for _, v in d]; cur = c[-1]
                 rets = [math.log(c[i + 1] / c[i]) for i in range(max(0, len(c) - 121), len(c) - 1)]
                 sd = (sum((r - sum(rets) / len(rets)) ** 2 for r in rets) / (len(rets) - 1)) ** 0.5 if len(rets) > 20 else None
-                move = sd * math.sqrt(2) * 0.8 if sd else None                   # 평소 이틀 움직임(오르거나 내릴 때 평균 크기, 2026-11-29 석 달→오늘·내일)
+                move = sd * math.sqrt(5) * 0.8 if sd else None                   # 평소 일주일 움직임(오르거나 내릴 때 평균 크기, 2026-11-29 석 달→단기·길어도 일주일)
                 p = x['p'] / 100; up = x['target'] / cur - 1; dn = x['stop'] / cur - 1
                 f = fd.get('A' + x['code']) or {}
                 r = {'code': x['code'], 'sym': syms[(mk, x['code'])], 'p_up': x['p'], 'cur': round(cur, 2),

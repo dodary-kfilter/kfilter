@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build: 2026-11-29e (TOP 20 오늘·내일 오를 종목 — 대상·목표가 매일 새로, 기대 수익 플러스만) / 이전: 2026-11-29d -->
+<!-- build: 2026-11-29f (TOP 20 단기 — 길어도 일주일 안에 오를 종목, 대상·목표가 매일 새로) / 이전: 2026-11-29e -->
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
@@ -1021,7 +1021,7 @@ ${RULE_BUDGET}
 ★ 외국인 비중 변화는 장내 순매수 외 경로(블록딜·시간외·유상증자 배정 등)로도 생긴다. 순매수 합계와 비중 변화가 크게 어긋나면 "장외 유입 추정, 사유 확인 불가"로 명시하라.`;
 
 // ── 번들 경로(국장 개별 5경로) — 자료는 명령 한 번. 수집 지시를 싣지 않는다 ──
-const PROMPT_VER='v66';   // v66(2026-11-29): TOP 20 종목 프롬프트 — 오늘·내일 오를 종목 / v65: 선별 기간 한 달 / v64: 롱숏 대칭 — 액션 롱/롱 대기/숏 대기/숏, 진입 가격, 시황 종합의 갈래별 도착점
+const PROMPT_VER='v67';   // v67(2026-11-29): TOP 20 종목 프롬프트 — 단기(길어도 일주일) / v66: 오늘·내일 / v65: 선별 기간 한 달 / v64: 롱숏 대칭 — 액션 롱/롱 대기/숏 대기/숏, 진입 가격, 시황 종합의 갈래별 도착점
 document.addEventListener('DOMContentLoaded',()=>{const e=document.getElementById('pver');if(e)e.textContent=PROMPT_VER;});
 // ── 구버전 감지 — 오래 열려 있던 탭이 옛 페이지로 복원되면 지시문도 옛것이다. 최신 index.html의 PROMPT_VER과 비교해 다르면 표시한다 ──
 let verChecked=0, verStale=false;          // verStale = 새 판의 버전(예: 'v64') — 있으면 이 페이지가 옛 판이다
@@ -2069,7 +2069,7 @@ function listRule(k){
     // 숫자(가격·변동성·확률)는 매주 토요일 자동 갱신, 판단(고유 기대·후보)은 채팅에서 — 둘의 날짜를 나눠 보인다
     const dd='판단 <b>'+esc(M.judged_at||M.judged||M.record_date||'—')+'</b>(매일 07:30 Claude 갱신)';
     const U=M.universe||{};
-    return '기준: '+dd+' · <b>오늘·내일</b> 오를 종목 · 대상·목표가 매일 새로 · 범위 코스피 200·코스닥 150, S&P 500·나스닥 100 · 안정형은 상승 확률 순, 적극형은 기대 수익 순(오를 확률과 목표까지, 내릴 확률과 손절까지를 함께 계산) · 기대 수익 플러스만'; }
+    return '기준: '+dd+' · <b>단기(길어도 일주일)</b>에 오를 종목 · 대상·목표가 매일 새로 · 범위 코스피 200·코스닥 150, S&P 500·나스닥 100 · 안정형은 상승 확률 순, 적극형은 기대 수익 순(오를 확률과 목표까지, 내릴 확률과 손절까지를 함께 계산) · 기대 수익 플러스만'; }
   if(k==='analyst'){ const w=d.window||{}, R=d.rules||{};
     return '기준: TipRanks 애널리스트 순위 · 최근 <b>'+esc(w.days||28)+'일</b>('+lMd(w.from)+'~'+lMd(w.to)+') 미국 상장 종목 매수 의견 · 랭킹순 <b>상위 '+esc(R.rank_top||25)
       +'위</b> · 추천 많은 순 <b>상위 '+esc(R.pool||100)+'위 중 '+esc(R.min_count||2)+'명 이상</b>'+((d.failed||[]).length ? ' · 못 받은 애널리스트 '+d.failed.length+'명' : ''); }
@@ -2170,7 +2170,7 @@ function t20Cap(r,mk){
   const unit=mk==='kr' ? '' : ' 달러';
   return r.mcap>=10000 ? (r.mcap/10000).toFixed(1)+'조'+unit : Math.round(r.mcap).toLocaleString('ko-KR')+'억'+unit;
 }
-const T20_L={stable:['안정형','오늘·내일 · 크게 흔들리지 않으면서 오를 가능성이 분명한 종목 · 상승 확률 높은 순'], aggressive:['적극형','오늘·내일 · 위험을 감수하되 맞으면 크게 오를 종목 · 기대 수익 큰 순']};
+const T20_L={stable:['안정형','단기(길어도 일주일) · 크게 흔들리지 않으면서 오를 가능성이 분명한 종목 · 상승 확률 높은 순'], aggressive:['적극형','단기(길어도 일주일) · 위험을 감수하되 맞으면 크게 오를 종목 · 기대 수익 큰 순']};
 let T20_T='stable';                               // 상승 확률 / 기대 수익 — 국장·미장을 바꿔도 유지
 function t20T(t){ if(t===T20_T) return; T20_T=t; renderList('top20'); }
 function t20View(d){
@@ -2219,7 +2219,7 @@ function t20Body3(r, mk){
     '<b>핵심 위험</b>: '+esc(r.risk||'—'),
     '<b>가격</b>: 지금 '+px(r.cur)+' · 목표가 '+px(r.target)+'('+t20p(r.up)+') · 손절가 '+px(r.stop)+'('+t20p(r.dn)+') — 손절가는 이 판단이 틀렸다고 보는 가격',
     '<b>기대 수익</b>: 상승 확률 '+esc(t20v(r.p_up))+'% × 목표까지 + 하락 확률 '+(r.p_up!=null?esc(100-r.p_up):'—')+'% × 손절까지 = '+t20p(r.exp),
-    '<b>점검</b>: 평소 이틀 움직임 ±'+esc(t20v(r.move))+'%'+(r.reach!=null?' · 목표까지 폭은 그 '+esc(r.reach)+'배':'')+' · 1년 고점 대비 '+t20p(r.dd)];
+    '<b>점검</b>: 평소 일주일 움직임 ±'+esc(t20v(r.move))+'%'+(r.reach!=null?' · 목표까지 폭은 그 '+esc(r.reach)+'배':'')+' · 1년 고점 대비 '+t20p(r.dd)];
   return '<div class="kv">'+L.map(x=>'<div>'+x+'</div>').join('')+'</div>';
 }
 function t20Body(r, mk){
@@ -2345,10 +2345,10 @@ function listPrompt(kind, a, b){
     const r=((((LISTS.top20||{})[m])||{})[t]||[])[b];
     if(!r) return null;
     const lab=(t==='stable') ? '애널리스트 판단으로 고른 안정형(크게 흔들리지 않으면서 오를 가능성이 분명한 종목)' : '애널리스트 판단으로 고른 적극형(위험을 감수하되 맞으면 크게 오를 종목)';
-    if(m==='kr') return reportPrompt({kind:'one', subj:'이 종목', title:`${r.name}(${r.code}) — ${lab} 국장 TOP 20 종목(오늘·내일 오를 종목)으로 선별되었습니다.`+((r.p_up!=null&&r.target!=null&&r.stop!=null)?` 판단 당시 오늘·내일 상승 확률 ${r.p_up}%, 목표가 ${Math.round(r.target).toLocaleString()}원, 손절가 ${Math.round(r.stop).toLocaleString()}원이며, 이 리포트는 그 판단을 다시 검증합니다.`:''),
+    if(m==='kr') return reportPrompt({kind:'one', subj:'이 종목', title:`${r.name}(${r.code}) — ${lab} 국장 TOP 20 종목(단기 — 길어도 일주일 안에 오를 종목)으로 선별되었습니다.`+((r.p_up!=null&&r.target!=null&&r.stop!=null)?` 판단 당시 일주일 안 상승 확률 ${r.p_up}%, 목표가 ${Math.round(r.target).toLocaleString()}원, 손절가 ${Math.round(r.stop).toLocaleString()}원이며, 이 리포트는 그 판단을 다시 검증합니다.`:''),
       bg:true, cmd:cmdKR(r.code,'--brief'), data:DATA_KR, code:r.code, name:r.name});
     const nm=r.name_ko||r.name;
-    return reportPrompt({kind:'one', subj:'이 종목', title:`${nm}(${r.code}) — ${lab} 미장 TOP 20 종목(오늘·내일 오를 종목)으로 선별되었습니다.`+((r.p_up!=null&&r.target!=null&&r.stop!=null)?` 판단 당시 오늘·내일 상승 확률 ${r.p_up}%, 목표가 $${r.target}, 손절가 $${r.stop}이며, 이 리포트는 그 판단을 다시 검증합니다.`:''),
+    return reportPrompt({kind:'one', subj:'이 종목', title:`${nm}(${r.code}) — ${lab} 미장 TOP 20 종목(단기 — 길어도 일주일 안에 오를 종목)으로 선별되었습니다.`+((r.p_up!=null&&r.target!=null&&r.stop!=null)?` 판단 당시 일주일 안 상승 확률 ${r.p_up}%, 목표가 $${r.target}, 손절가 $${r.stop}이며, 이 리포트는 그 판단을 다시 검증합니다.`:''),
       bg:true, cmd:cmdUS(r.code), data:DATA_US, code:r.code, name:nm});
   }
   if(kind==='reco'){
