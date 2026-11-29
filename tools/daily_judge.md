@@ -24,9 +24,11 @@
 1. **안에 누가 있나 본다:** `git ls-remote --heads origin 'claude/running-*'`
    이름 끝의 시각(`claude/running-YYYYMMDD-HHMM`, 한국시간)이 **60분 안**인 것이 있으면 다른 실행이 돌고 있는 것이다.
    → 아무것도 하지 않고 '다른 실행이 진행 중 — 다음 차례에 다시'라고만 보고하고 끝낸다(커밋·push 없음). 다음 예약 시각이나 시계가 다시 노크한다.
-   60분이 넘은 것은 멈춘 실행의 흔적이니 무시한다(판단 반영 워크플로가 치운다).
+   60분이 넘은 것은 멈춘 실행의 흔적이니 무시한다(시계가 치운다).
 2. **들어간다:** `git push origin HEAD:refs/heads/claude/running-$(TZ=Asia/Seoul date +%Y%m%d-%H%M)` — 문패를 단다.
-3. **나온다:** 일을 마치면(실패해도) `git push origin --delete claude/running-…`로 문패를 뗀다.
+3. **나온다:** 일을 마치면(실패해도) `git push origin --delete claude/running-…`로 문패를 떼 본다. 루틴의 git은 브랜치 지우기가 막혀 있어 실패해도 된다 —
+   판단 브랜치(claude/judge-*)를 올리면 판단 반영 워크플로가 그 실행의 문패를 뗀다(2026-11-29). 올리지 못하고 끝난 실행의 문패는 60분이 지나면 노크가 무시하고 시계가 치운다.
+   그러니 판단이든 노트든 마지막엔 꼭 판단 브랜치를 올린다 — 올리는 것이 '나왔다'는 표시다.
 
 ### 0-2. 오늘 할 일 고르기 — 둘 중 하나만
 - **검토와 판단** — 한국시간 07:00~10:00에 시작했거나, 깨운 이유(지시문 끝에 붙은 글)에 '판단'이 들어 있으면.
@@ -312,7 +314,7 @@ python3 top20/tools/build.py --check
 ## 10. 올리기
 - `top20/picks.json`, `top20/top20.json`, `top20/log/YYYY-MM-DD.md`, 그리고 쓰거나 고친 `notes/kr/*.md`·`notes/us/*.md`만 커밋한다. 다른 파일(lists/의 재료 등)은 건드리지 않는다.
 - 브랜치 `claude/judge-YYYYMMDD`로 올린다. 저장소의 워크플로(`.github/workflows/judge_merge.yml`)가 이 파일들을 main으로 옮기고 사이트에 반영한다.
-- 판단 실행은 판단 파일만, 노트 쌓기 실행은 노트만 올린다(0-2). 마치면 문패(claude/running-…)를 뗀다(0-1).
+- 판단 실행은 판단 파일만, 노트 쌓기 실행은 노트만 올린다(0-2). 판단 브랜치를 올리면 판단 반영 워크플로가 문패(claude/running-…)를 뗀다(0-1).
 - 커밋 메시지: `TOP 20·시황 판단 YYYY-MM-DD (매일 자동)`
 
 ## 11. 마치며
