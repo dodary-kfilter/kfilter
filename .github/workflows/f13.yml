@@ -6,7 +6,7 @@ on:
   push:
     # 이 파일이나 수집기를 고치면 한 번 돌아 접속만 시험한다(최신 분기를 쓰지 않고 요약만)
     branches: [main]
-    paths: ['.github/workflows/f13.yml', 'lists/tools/f13_fetch.py']
+    paths: ['.github/workflows/f13.yml', 'lists/tools/f13_fetch.py', 'lists/tools/f13_holdings.py']
   workflow_dispatch:
 
 permissions:
@@ -30,6 +30,14 @@ jobs:
             python3 lists/tools/f13_fetch.py --quarter "$Q" --dry
           else
             python3 lists/tools/f13_fetch.py
+          fi
+
+      - name: 보유 현황 (Dataroma 전체 보유·거물별 보유 — 6일 안에 받았고 공시 인원이 그대로면 건너뜀)
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            python3 lists/tools/f13_holdings.py --dry
+          else
+            python3 lists/tools/f13_holdings.py
           fi
 
       - name: 결과 커밋

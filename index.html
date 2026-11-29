@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build: 2026-11-30b (TOP 20 목록이 먼저, 편입·편출은 맨 뒤 — 열린 페이지 새로 불러오기) / 이전: 2026-11-30a -->
+<!-- build: 2026-11-30c (13F 보유 현황·거물별 보유 — Dataroma 보유 내역을 있는 그대로) / 이전: 2026-11-30b -->
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
@@ -1021,7 +1021,7 @@ ${RULE_BUDGET}
 ★ 외국인 비중 변화는 장내 순매수 외 경로(블록딜·시간외·유상증자 배정 등)로도 생긴다. 순매수 합계와 비중 변화가 크게 어긋나면 "장외 유입 추정, 사유 확인 불가"로 명시하라.`;
 
 // ── 번들 경로(국장 개별 5경로) — 자료는 명령 한 번. 수집 지시를 싣지 않는다 ──
-const PROMPT_VER='v68';   // v68(2026-11-30): 지시문은 v67과 같음 — TOP 20 화면 순서를 바꿔 열린 페이지가 조용히 새로 불러오게 올림 / v67(2026-11-29): TOP 20 종목 프롬프트 — 단기(길어도 일주일) / v66: 오늘·내일 / v65: 선별 기간 한 달 / v64: 롱숏 대칭 — 액션 롱/롱 대기/숏 대기/숏, 진입 가격, 시황 종합의 갈래별 도착점
+const PROMPT_VER='v69';   // v69(2026-11-30): 지시문은 v67과 같음 — 13F 보유 현황 화면을 더해 열린 페이지가 새로 불러오게 올림 / v68: TOP 20 화면 순서 / v67(2026-11-29): TOP 20 종목 프롬프트 — 단기(길어도 일주일) / v66: 오늘·내일 / v65: 선별 기간 한 달 / v64: 롱숏 대칭 — 액션 롱/롱 대기/숏 대기/숏, 진입 가격, 시황 종합의 갈래별 도착점
 document.addEventListener('DOMContentLoaded',()=>{const e=document.getElementById('pver');if(e)e.textContent=PROMPT_VER;});
 // ── 구버전 감지 — 오래 열려 있던 탭이 옛 페이지로 복원되면 지시문도 옛것이다. 최신 index.html의 PROMPT_VER과 비교해 다르면 표시한다 ──
 let verChecked=0, verStale=false;          // verStale = 새 판의 버전(예: 'v64') — 있으면 이 페이지가 옛 판이다
@@ -2311,17 +2311,67 @@ function f13Incoming(d){
 }
 function f13Price(x){ const k=Object.keys(x).find(k=>/^price_/.test(k)); return k ? x[k] : null; }   // 분기마다 price_0630·price_0930…
 // 13F — 네 목록과 합의 강도를 버튼으로 골라 본다(TOP 20처럼 한 번에 하나만). 고른 것은 다시 열어도 유지
-const F13_DESC={new:'이번 분기에 처음 산 슈퍼투자자 수 순', add:'비중을 늘린 슈퍼투자자 수 순', reduce:'비중을 줄인 슈퍼투자자 수 순', exit:'전량 판 슈퍼투자자 수 순', cons:'리스트 종목의 매수:매도 인원 — 한쪽으로 쏠리면 합의, 비슷하면 의견이 갈린 것'};
-let F13_T='new';
+const F13_DESC={hold:'슈퍼투자자 전체 보유', mgr:'거물별 보유', new:'이번 분기에 처음 산 슈퍼투자자 수 순', add:'비중을 늘린 슈퍼투자자 수 순', reduce:'비중을 줄인 슈퍼투자자 수 순', exit:'전량 판 슈퍼투자자 수 순', cons:'리스트 종목의 매수:매도 인원 — 한쪽으로 쏠리면 합의, 비슷하면 의견이 갈린 것'};
+let F13_T='hold';
 function f13T(t){ if(t===F13_T) return; F13_T=t; renderList('f13'); }
+// 13F 보유 현황(2026-11-30) — Dataroma의 보유 내역을 있는 그대로(lists/13f/holdings.json — 13F 자동 수집이 주 1번·새 공시 때 받는다).
+//   판단·추천은 넣지 않는다. 전체 보유(전체 비중·보유 인원·최대 비중·기준가 대비)와 거물별 보유(종목·비중·최근 활동·기준가 대비)
+var F13H=null, F13H_ERR='', F13H_BUSY=null;
+let F13_HSORT='p', F13_MGR=null;
+const F13_HSORTS=[['p','전체 비중 순'],['o','보유 인원 순'],['mx','최대 비중 순'],['chd','기준가 대비 등락 낮은 순']];
+function loadF13H(){
+  if(F13H || F13H_BUSY) return;
+  F13H_BUSY=listJSON('lists/13f/holdings.json').then(d=>{ F13H=d; F13H_ERR=''; }, e=>{ F13H_ERR=String((e&&e.message)||e||'받기 실패'); })
+    .finally(()=>{ F13H_BUSY=null; if(CUR==='f13') renderList('f13'); });
+}
+function f13HSort(k){ F13_HSORT=k; renderList('f13'); }
+function f13Mgr(c){ F13_MGR=(F13_MGR===c) ? null : c; renderList('f13'); }
+function f13Usd(v){ if(v==null||isNaN(v)) return '—'; return v>=1e9 ? '$'+(v/1e9).toFixed(1)+'B' : '$'+Math.round(v/1e6).toLocaleString('en-US')+'M'; }
+function f13Act(a){ a=String(a||'').trim(); if(!a) return '';
+  return a.replace(/^Buy\b/,'신규 편입').replace(/^Add\b/,'비중 확대').replace(/^Reduce\b/,'비중 축소').replace(/^Sell\b/,'청산'); }
+function f13HoldHead(H){
+  const M=H.managers||[], per={}; M.forEach(m=>{ per[m.q]=(per[m.q]||0)+1; });
+  const q=Object.keys(per).sort((a,b)=>per[b]-per[a])[0]||'';
+  return '<div class="sechd" style="color:var(--dim);font-weight:400;margin:2px 0 8px">Dataroma 슈퍼투자자 '+esc(M.length)+'명 · '+esc(q)+' 보유 기준(각자 마지막 13F) · 지금 가격은 '
+    +esc(lMd(H.updated))+' '+esc(String(H.updated||'').slice(11,16))+' 기준</div>';
+}
+function f13HoldView(H){
+  const key={p:x=>-(x.p||0), o:x=>-(x.o||0), mx:x=>-(x.mx||0), chd:x=>(x.ch==null ? 1e9 : x.ch)}[F13_HSORT] || (x=>-(x.p||0));
+  const arr=(H.grand||[]).slice().sort((a,b)=>key(a)-key(b));
+  return lSortRow(F13_HSORT, F13_HSORTS, 'f13HSort')
+    +arr.map((x,j)=>'<div class="pcard"><div class="prow"><div class="pname">'+(j+1)+'. <b>'+esc(x.k||x.n||x.t)+'</b> <span class="pcode">'+esc(x.t)+'</span></div></div>'
+      +'<div class="pinfo">보유 <b>'+esc(x.o)+'명</b> · 전체 비중 '+lN2(x.p)+'% · 최대 비중 '+lN2(x.mx)+'% · 기준가 '+lUsd(x.hp,2)+' → 지금 '+lUsd(x.cp,2)+' ('+lP1(x.ch)+')</div></div>').join('');
+}
+function f13MgrView(H){
+  const M=H.managers||[];
+  return '<div class="cards">'+M.map((m,i)=>{
+    const open=(F13_MGR===m.c), hs=m.h||[];
+    const top=hs.slice(0,3).map(y=>esc(y.k||y.n||y.t)+' '+lN2(y.w)+'%').join(' · ');
+    const head='<div class="card-h" onclick="f13Mgr(\''+esc(m.c)+'\')"><span class="rank">'+(i+1)+'</span>'
+      +'<div class="cmid"><span class="cn">'+esc(m.n)+'</span><span class="cs"><span>'+f13Usd(m.v)+' · '+esc(m.s)+'종목 · '+esc(m.q)+'</span></span>'
+      +'<span class="t20p">'+top+'</span></div><span class="chev">⌄</span></div>';
+    const body=open ? '<div class="card-b">'+hs.map(y=>'<div class="pinfo" style="margin:8px 0 0"><b>'+lN2(y.w)+'%</b> '+esc(y.k||y.n||y.t)+' <span class="pcode">'+esc(y.t)+'</span>'
+        +(y.a ? ' · <b>'+esc(f13Act(y.a))+'</b>' : '')+'<br>기준가 '+lUsd(y.rp,2)+' → 지금 '+lUsd(y.cp,2)+' ('+lP1(y.ch)+') · 보유 '+f13Usd(y.v==null ? null : y.v*1e6)+'</div>').join('')+'</div>' : '';
+    return '<div class="card'+(open?' open':'')+'">'+head+body+'</div>';
+  }).join('')+'</div>';
+}
 function f13View(d){
   const L=d.lists||{}, asOf=String(d.as_of||''), C=d.consensus||{};
   const mon=/^\d{4}-\d{2}/.test(asOf) ? (+asOf.slice(5,7))+'월 말' : '분기 말';
-  const short={new:'신규 편입', add:'비중 확대', reduce:'비중 축소', exit:'청산', cons:'합의 강도'};
+  const short={hold:'보유 현황', mgr:'거물별', new:'신규 편입', add:'비중 확대', reduce:'비중 축소', exit:'청산', cons:'합의 강도'};
   const nCons=(C.buy_tilt||[]).length+(C.sell_tilt||[]).length+(C.split||[]).length;
-  const btns=[...F13_LISTS.map(([k])=>[k,(L[k]||[]).length]), ['cons',nCons]];
-  const t=btns.some(([k])=>k===F13_T) ? F13_T : 'new';
+  const btns=[['hold', F13H ? (F13H.grand||[]).length : '…'], ['mgr', F13H ? (F13H.managers||[]).length : '…'], ...F13_LISTS.map(([k])=>[k,(L[k]||[]).length]), ['cons',nCons]];
+  const t=btns.some(([k])=>k===F13_T) ? F13_T : 'hold';
   const pick='<div class="mk2 f13t">'+btns.map(([k,n])=>'<button type="button"'+(k===t?' class="on"':'')+' onclick="f13T(\''+k+'\')">'+short[k]+' <span>'+n+'</span></button>').join('')+'</div>';
+  if(t==='hold' || t==='mgr'){                                     // 보유 현황 — 따로 받는 파일(처음 열 때 받는다)
+    if(!F13H){
+      loadF13H();
+      return pick+(F13H_ERR ? '<div class="empty">보유 현황을 받지 못했습니다.<br><span style="font-size:12px;color:var(--dim)">'+esc(F13H_ERR)+'</span><br><br>'
+          +'<button class="sbtn" onclick="F13H_ERR=\'\';loadF13H();renderList(\'f13\')">다시 받기</button></div>'
+        : '<div class="loading">보유 현황을 불러오는 중…</div>');
+    }
+    return pick+f13HoldHead(F13H)+(t==='hold' ? f13HoldView(F13H) : f13MgrView(F13H));
+  }
   const qq=f13Q(d);
   let h=pick+'<div class="sechd" style="color:var(--dim);font-weight:400;margin:2px 0 8px">'+qq.y+'년 '+qq.q+'분기 보유 기준'+(d.preliminary ? ' <b style="color:var(--pension)">잠정</b>' : '')+' · '+F13_DESC[t]+'</div>'+f13Incoming(d);
   if(t==='cons'){
