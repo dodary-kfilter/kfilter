@@ -135,6 +135,8 @@ def check_picks(P, res, miss):
                     ok = False
                 if not ok:
                     errs.append('%s %s: 상승 확률·목표가·손절가·이유(1~3줄)·위험 중 빠지거나 틀린 것이 있다' % (lab, c)); continue
+                if float(x['p']) <= 50:                                 # 예측이다 — 오른다고 예측한 종목만 추천한다(2026-12-03)
+                    errs.append('%s %s: 상승 확률 %s%% — 오른다고 예측하지 못한 종목(50%% 이하)은 추천하지 않는다' % (lab, c, x['p']))
                 ref = x.get('ref')
                 if not isinstance(ref, (int, float)) or ref <= 0:
                     errs.append('%s %s: ref(오늘 판단에 쓴 가격)가 없다' % (lab, c)); continue
