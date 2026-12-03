@@ -14,7 +14,7 @@
   적극형 점수 = 0.75 × (0.35 추세 + 0.25 돈의 흐름 + 0.25 성장 + 0.15 수익성) + 0.25 × 업종 점수 + 사건 가감
   (2026-11-29 TOP 20을 단기 목록(길어도 일주일 안에 오를 종목)으로 바꾸며 가치를 뺐다 — 업종 대비 배수는 며칠 사이에 움직이지 않는다.
    예전 안정형 점수는 수익성·가치·안정에 70%를 실어 싸고 덜 흔들리는 방어주를 먼저 올렸다. 가치 점수 parts['가치']는 표에만 남긴다)
-후보 = 새 후보 100(안정형·적극형 점수 순위를 번갈아) + 꼭 볼 것(중대 공시 사건·애널 다수·13F 신규·국장 동시 매수, 최대 15)
+후보 = 새 후보 100(안정형·적극형 점수 순위를 번갈아) + 시총 상위 20(이미 든 종목과 겹친다, 2026-12-03) + 꼭 볼 것(중대 공시 사건·애널 다수·13F 신규·국장 동시 매수, 최대 15)
 국장 새 후보는 코스피 200·코스닥 150 기업만(거래가 충분해야 판단대로 사고팔 수 있다), 안정형 새 후보는 시총 1조원 이상만
 코드는 줄 세우기의 재료만 만든다 — 업종이 국면에 맞는지, 기업의 특성·개성, 수익 예상과 최종 순위는 매일 판단(Claude)이 정한다.
 """
@@ -283,11 +283,20 @@ def pick(rows, mem, must, new_n=100):
             elif n_new < new_n:
                 keep[r['code']] = (r, [lab]); n_new += 1
         i += 1
+    # 시총 상위 20 — 대장주는 점수와 상관없이 늘 본다(2026-12-03: 하이닉스가 고점 대비 -45%에서 엿새 +30% 반등하는 동안
+    # 추세·수급 점수가 낮아 후보 표에 없었다. 투자자라면 대장주는 늘 본다)
+    cap = lambda r: (r.get('facts') or {}).get('mcap') or (r.get('facts') or {}).get('mcap_b') or 0
+    for r in sorted([r for r in rows if r.get('stable') is not None], key=cap, reverse=True)[:20]:
+        if r['code'] in keep:
+            if '시총 상위' not in keep[r['code']][1]:
+                keep[r['code']][1].append('시총 상위')
+        else:
+            keep[r['code']] = (r, ['시총 상위'])
     extra = [r for r in rows if r['code'] not in keep and must(r)]
     extra.sort(key=lambda r: max(r['stable'] or 0, r['aggressive'] or 0), reverse=True)
     for r in extra[:15]:
         keep[r['code']] = (r, ['꼭 볼 것(사건·애널·13F·동시 수급)'])
-    order = ['지금 TOP 20', '안정형 점수 상위', '적극형 점수 상위', '꼭 볼 것(사건·애널·13F·동시 수급)']
+    order = ['지금 TOP 20', '안정형 점수 상위', '적극형 점수 상위', '시총 상위', '꼭 볼 것(사건·애널·13F·동시 수급)']
     out = []
     for r, why in keep.values():
         r = dict(r); r['why_pick'] = sorted(why, key=lambda w: order.index(w) if w in order else 9)

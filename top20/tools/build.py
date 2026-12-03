@@ -14,7 +14,7 @@ GitHub Actions(.github/workflows/top20.yml)가 매주 토요일 08:30(한국시�
 
 판단(top20/picks.json — 채팅에서 Claude가 애널리스트로서 고른다)
   - 안정형: 크게 흔들리지 않으면서 오를 가능성이 분명한 종목 / 적극형: 위험을 감수하되 맞으면 크게 오를 종목
-  - 종목마다 상승 확률(p), 목표가(target), 손절가(stop, 이 판단이 틀렸다고 볼 가격), 권하는 이유 셋(why), 핵심 위험(risk)
+  - 종목마다 상승 확률(p), 목표가(target), 손절가(stop, 이 판단이 틀렸다고 볼 가격), 권하는 이유 1~3줄(why — 짧아도 된다, 2026-12-03), 핵심 위험(risk)
 계산
   - 오를 폭 = 목표가 ÷ 지금 가격 − 1, 내릴 폭 = 손절가 ÷ 지금 가격 − 1
   - 기대 수익 = 상승 확률 × 오를 폭 + 하락 확률 × 내릴 폭
@@ -130,11 +130,11 @@ def check_picks(P, res, miss):
                     errs.append('%s %s: %s에도 있다 — 같은 시장 두 목록(또는 한 목록)에 두 번 넣지 않는다' % (lab, c, seen[c]))
                 seen[c] = lab
                 try:
-                    ok = 0 < float(x['p']) < 100 and float(x['target']) > 0 and float(x['stop']) > 0 and len(x['why']) == 3 and x['risk']
+                    ok = 0 < float(x['p']) < 100 and float(x['target']) > 0 and float(x['stop']) > 0 and 1 <= len(x['why']) <= 3 and x['risk']
                 except Exception:
                     ok = False
                 if not ok:
-                    errs.append('%s %s: 상승 확률·목표가·손절가·이유 셋·위험 중 빠지거나 틀린 것이 있다' % (lab, c)); continue
+                    errs.append('%s %s: 상승 확률·목표가·손절가·이유(1~3줄)·위험 중 빠지거나 틀린 것이 있다' % (lab, c)); continue
                 ref = x.get('ref')
                 if not isinstance(ref, (int, float)) or ref <= 0:
                     errs.append('%s %s: ref(오늘 판단에 쓴 가격)가 없다' % (lab, c)); continue

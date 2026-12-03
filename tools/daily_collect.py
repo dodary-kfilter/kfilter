@@ -153,6 +153,49 @@ def fetch_prices():
     return out
 
 
+def px_lookup(args):
+    """후보 표 밖 종목의 숫자(2026-12-03 — TOP 20은 범위 안 어느 종목이든 고를 수 있다)
+    python3 tools/daily_collect.py --px kr 000660 005930 us NVDA MU
+    후보 표와 같은 가격 열을 찍고 /tmp/kf_px.json에 더해 둔다 — 8단계 점검이 ref를 이것과 견준다"""
+    L = lambda p_: json.load(open(os.path.join(ROOT, p_), encoding='utf-8')) if os.path.exists(os.path.join(ROOT, p_)) else {}
+    kf, fd, M = (L('lists/kr_fund.json').get('items') or {}), (L('cache/fundamentals.json').get('data') or {}), L('lists/mcap.json')
+    kosdaq = {x['code'] for x in (M.get('kosdaq') or [])}
+    names = {('kr' if k in ('kospi', 'kosdaq') else 'us', x['code']): x.get('name_ko') or x.get('name') for k in ('kospi', 'kosdaq', 'sp500', 'ndx') for x in (M.get(k) or [])}
+    mk, jobs = None, []
+    for a in args:
+        if a in ('kr', 'us'):
+            mk = a
+        elif mk:
+            c = a.upper() if mk == 'us' else a
+            jobs.append((mk, c, kr_sym(c, fd, kf, kosdaq) if mk == 'kr' else c.replace('.', '-')))
+    if not jobs:
+        print('사용: python3 tools/daily_collect.py --px kr 종목코드 … us 티커 …'); return 1
+    with ThreadPoolExecutor(8) as ex:
+        got = list(ex.map(lambda j: hist(j[2]), jobs))
+    now = dt.datetime.now(KST)
+    try:
+        x = json.load(open(PX_TMP, encoding='utf-8'))
+        if not str(x.get('at', '')).startswith(now.strftime('%Y-%m-%d')):
+            raise ValueError
+    except Exception:
+        x = {'at': now.strftime('%Y-%m-%d %H:%M'), 'kr': {}, 'us': {}}
+    print('시장|코드|이름|지금|1일%|5일%|1개월%|일주일 움직임±%|20일선%|거래량 배수|범위')
+    for (mk, c, sym), h in zip(jobs, got):
+        inside = (mk, c) in names
+        if not h:
+            print('%s|%s|%s|가격 없음 — 오늘 숫자를 잡을 수 없으니 넣지 않는다' % (mk, c, names.get((mk, c)) or '')); continue
+        h['sym'] = sym; x.setdefault(mk, {})[c] = h
+        print('%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s' % (mk, c, names.get((mk, c)) or '', px_s(h.get('cur'), mk), fmt(h.get('d1'), pct=True), fmt(h.get('d5'), pct=True),
+                                                  fmt(h.get('r1m'), pct=True), fmt(h.get('mv')), fmt(h.get('ma20'), pct=True), fmt(h.get('vr')),
+                                                  '안' if inside else '밖 — TOP 20에 넣지 않는다'))
+    try:
+        with open(PX_TMP, 'w', encoding='utf-8') as f:
+            json.dump(x, f, ensure_ascii=False)
+    except Exception:
+        pass
+    return 0
+
+
 def head_json(text, key):
     """번들 머리 줄 '#키 {json}'의 json — 없거나 깨졌으면 {}"""
     for l in (text or '').split('\n'):
@@ -450,7 +493,7 @@ def print_funnel(PX=None):
         for x in (C.get('sectors') or {}).get(mk) or []:
             print('%s|%s|%.0f|%s|%s|%s|%s|%s|%s' % (mk, x['name'], x['score'], fmt(x.get('rs3m'), pct=True), fmt(x.get('rs1m'), pct=True), fmt(x.get('r3m'), pct=True),
                                                   fmt(x.get('hi52')), '예' if x.get('above_ma200') else '아니오', fmt(x.get('growth_med'))))
-    print('\n## 후보 — 오늘 판단할 대상 전부(그날 시장 전체에서 새로 뽑은 100개 + 꼭 볼 것). 어제 목록은 보지 않고 처음부터 판단한다(절차서 4~6단계)')
+    print('\n## 후보 — 재료(그날 새로 뽑은 100개 + 시총 상위 20 + 꼭 볼 것). 범위 안이면 표에 없는 종목도 고른다(--px). 어제 목록은 보지 않는다(절차서 4~6단계)')
     print('지금=오늘 판단에 쓰는 가격(목표가·손절가를 이 가격에서 잡고 picks.json의 ref로 그대로 적는다) · 일주일 움직임=평소 일주일(5거래일) 동안 오르거나 내릴 때 보통 움직이는 크기(목표가·손절가 거리의 잣대)'
           ' · 거래량 배수=마지막 거래일 거래량 ÷ 그 앞 20거래일 평균'
           ' · 안정·적극=코드의 거르기 점수(재료일 뿐) · 노트=기업 노트 마지막 업데이트')
@@ -533,6 +576,8 @@ def notes_queue(n=6):
 def main():
     if '--notes' in sys.argv:
         return notes_queue()
+    if '--px' in sys.argv:
+        return px_lookup(sys.argv[sys.argv.index('--px') + 1:])
     if '--sessions' in sys.argv:                                 # 빠른 확인 — 새 거래만
         print('## 새 거래 확인\n' + '\n'.join(session_check()[1]))
         return 0
