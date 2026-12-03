@@ -14,7 +14,7 @@
   적극형 점수 = 0.75 × (0.35 추세 + 0.25 돈의 흐름 + 0.25 성장 + 0.15 수익성) + 0.25 × 업종 점수 + 사건 가감
   (2026-11-29 TOP 20을 단기 목록(길어도 일주일 안에 오를 종목)으로 바꾸며 가치를 뺐다 — 업종 대비 배수는 며칠 사이에 움직이지 않는다.
    예전 안정형 점수는 수익성·가치·안정에 70%를 실어 싸고 덜 흔들리는 방어주를 먼저 올렸다. 가치 점수 parts['가치']는 표에만 남긴다)
-후보 = 새 후보 100(안정형·적극형 점수 순위를 번갈아) + 시총 상위 20(이미 든 종목과 겹친다, 2026-12-03) + 꼭 볼 것(중대 공시 사건·애널 다수·13F 신규·국장 동시 매수, 최대 15)
+후보 = 새 후보 100(바닥 반등·모멘텀·실적·업황·방어 다섯 갈래에서 번갈아 — 종합 점수 순위로 뽑지 않는다, 2026-12-03) + 시총 상위 20 + 꼭 볼 것(중대 공시 사건·애널 다수·13F 신규·국장 동시 매수, 최대 15)
 국장 새 후보는 코스피 200·코스닥 150 기업만(거래가 충분해야 판단대로 사고팔 수 있다), 안정형 새 후보는 시총 1조원 이상만
 코드는 줄 세우기의 재료만 만든다 — 업종이 국면에 맞는지, 기업의 특성·개성, 수익 예상과 최종 순위는 매일 판단(Claude)이 정한다.
 """
@@ -261,16 +261,22 @@ def main():
 
 
 def pick(rows, mem, must, new_n=100):
-    """후보 고르기 — 새 후보 100개 + 꼭 볼 것(최대 15). 어제 TOP 20은 넣어 주지 않는다(2026-11-29 — 판단은 매일 처음부터)
-    새 후보는 안정형·적극형 점수 순위를 한 자리씩 번갈아 내려가며 채운다 — 두 점수가 모두 추세에 기대
-    겹치는 종목이 많아져도 후보 수가 줄지 않게(예전엔 상위 30씩이라 겹친 만큼 후보가 줄었다)"""
+    """후보 고르기(2026-12-03) — 종합 점수(계산식) 순위로 뽑지 않는다. 바닥 반등·모멘텀·실적·업황·방어 다섯 갈래에서 고루 뽑고,
+    갈래마다 숫자 하나로만 줄 세운다(고점 대비 낙폭·추세·성장·업종 점수·안정). 오를지는 판단이 종합해서 정한다.
+    + 시총 상위 20(대장주는 늘 본다) + 꼭 볼 것(사건·애널·13F·동시 수급, 최대 15). 어제 TOP 20은 넣어 주지 않는다(2026-11-29)"""
     keep = {}
     for r in rows:
         if r['member']:
             keep[r['code']] = (r, ['지금 TOP 20'])
     new = [r for r in rows if not r['member'] and r['stable'] is not None]
-    ranked = ((sorted([r for r in new if not r.get('stable_rank_off')], key=lambda r: r['stable'], reverse=True), '안정형 점수 상위'),
-              (sorted(new, key=lambda r: r['aggressive'], reverse=True), '적극형 점수 상위'))
+    fa = lambda r, k: (r.get('facts') or {}).get(k)
+    dd = lambda r: fa(r, 'dd_close') if isinstance(fa(r, 'dd_close'), (int, float)) else fa(r, 'hi52')
+    pt = lambda r, k: r['parts'].get(k) or 0
+    ranked = ((sorted([r for r in new if isinstance(dd(r), (int, float))], key=dd), '바닥 반등'),          # 고점에서 많이 빠진 순
+              (sorted(new, key=lambda r: pt(r, '추세'), reverse=True), '모멘텀'),
+              (sorted(new, key=lambda r: pt(r, '성장'), reverse=True), '실적'),
+              (sorted(new, key=lambda r: (r.get('sector_score') or 0, pt(r, '성장')), reverse=True), '업황'),
+              (sorted([r for r in new if not r.get('stable_rank_off')], key=lambda r: pt(r, '안정'), reverse=True), '방어'))
     n_new, i = 0, 0
     while n_new < new_n and any(i < len(L) for L, _ in ranked):
         for L, lab in ranked:
@@ -296,7 +302,7 @@ def pick(rows, mem, must, new_n=100):
     extra.sort(key=lambda r: max(r['stable'] or 0, r['aggressive'] or 0), reverse=True)
     for r in extra[:15]:
         keep[r['code']] = (r, ['꼭 볼 것(사건·애널·13F·동시 수급)'])
-    order = ['지금 TOP 20', '안정형 점수 상위', '적극형 점수 상위', '시총 상위', '꼭 볼 것(사건·애널·13F·동시 수급)']
+    order = ['지금 TOP 20', '바닥 반등', '모멘텀', '실적', '업황', '방어', '시총 상위', '꼭 볼 것(사건·애널·13F·동시 수급)']
     out = []
     for r, why in keep.values():
         r = dict(r); r['why_pick'] = sorted(why, key=lambda w: order.index(w) if w in order else 9)

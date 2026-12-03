@@ -496,12 +496,12 @@ def print_funnel(PX=None):
     print('\n## 후보 — 재료(그날 새로 뽑은 100개 + 시총 상위 20 + 꼭 볼 것). 범위 안이면 표에 없는 종목도 고른다(--px). 어제 목록은 보지 않는다(절차서 4~6단계)')
     print('지금=오늘 판단에 쓰는 가격(목표가·손절가를 이 가격에서 잡고 picks.json의 ref로 그대로 적는다) · 일주일 움직임=평소 일주일(5거래일) 동안 오르거나 내릴 때 보통 움직이는 크기(목표가·손절가 거리의 잣대)'
           ' · 거래량 배수=마지막 거래일 거래량 ÷ 그 앞 20거래일 평균'
-          ' · 안정·적극=코드의 거르기 점수(재료일 뿐) · 노트=기업 노트 마지막 업데이트')
+          ' · 뽑힌 갈래=후보 표에 들어온 갈래(바닥 반등·모멘텀·실적·업황·방어·시총 상위·꼭 볼 것) — 예측이 아니라 재료 · 노트=기업 노트 마지막 업데이트')
     for mk in ('us', 'kr'):
         if mk == 'us':
-            print('시장|코드|이름|업종(점수)|안정|적극|뽑힌 이유|지금|1일%|5일%|1개월%|3개월%|일주일 움직임±%|20일선%|거래량 배수|고점 대비%|매출 성장%|최근 분기 성장%|영업이익률%|PER|애널|13F|사건|노트')
+            print('시장|코드|이름|업종(점수)|뽑힌 갈래|지금|1일%|5일%|1개월%|3개월%|일주일 움직임±%|20일선%|거래량 배수|고점 대비%|매출 성장%|최근 분기 성장%|영업이익률%|PER|애널|13F|사건|노트')
         else:
-            print('시장|코드|이름|업종(점수)|안정|적극|뽑힌 이유|지금|1일%|5일%|1개월%|6개월%|일주일 움직임±%|20일선%|거래량 배수|고점 대비%|외국인|기관|매출 성장%|영업이익률%(업종)|PER|사건|노트')
+            print('시장|코드|이름|업종(점수)|뽑힌 갈래|지금|1일%|5일%|1개월%|6개월%|일주일 움직임±%|20일선%|거래량 배수|고점 대비%|외국인|기관|매출 성장%|영업이익률%(업종)|PER|사건|노트')
         for r in (C.get(mk) or []):
             f = r.get('facts') or {}; h = (PX.get(mk) or {}).get(r['code']) or {}
             why = '·'.join(w.replace(' 점수 상위', '').replace('(사건·애널·13F·동시 수급)', '') for w in r.get('why_pick') or [])
@@ -510,16 +510,16 @@ def print_funnel(PX=None):
             px = '%s|%s|%s|%s' % (px_s(h.get('cur'), mk), fmt(h.get('d1'), pct=True), fmt(h.get('d5'), pct=True), fmt(h.get('r1m'), pct=True))
             mv = '%s|%s|%s' % (fmt(h.get('mv')), fmt(h.get('ma20'), pct=True), fmt(h.get('vr')))
             if r.get('no_numbers'):
-                print('%s|%s|%s|%s|-|-|%s|%s|-|%s|-|숫자 없음(적자이거나 목록 밖) — 번들로 볼 것|%s|%s' % (mk, r['code'], r.get('name') or '', sec, why, px, mv, ev, note_info(mk, r['code']))); continue
+                print('%s|%s|%s|%s|%s|%s|-|%s|-|숫자 없음(적자이거나 목록 밖) — 번들로 볼 것|%s|%s' % (mk, r['code'], r.get('name') or '', sec, why, px, mv, ev, note_info(mk, r['code']))); continue
             if mk == 'us':
-                print('us|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s' % (
-                    r['code'], r.get('name'), sec, fmt(r.get('stable'), 0), fmt(r.get('aggressive'), 0), why, px,
+                print('us|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s' % (
+                    r['code'], r.get('name'), sec, why, px,
                     fmt(f.get('r3m'), pct=True), mv, fmt(f.get('hi52')),
                     fmt(f.get('rev_g')), fmt(f.get('rev_q_yoy')), fmt(f.get('op_margin')), fmt(f.get('per')),
                     r.get('analysts') or 0, ','.join(r.get('f13') or []) or '-', ev, note_info(mk, r['code'])))
             else:
-                print('kr|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s(%s)|%s|%s|%s' % (
-                    r['code'], r.get('name'), sec, fmt(r.get('stable'), 0), fmt(r.get('aggressive'), 0), why, px,
+                print('kr|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s(%s)|%s|%s|%s' % (
+                    r['code'], r.get('name'), sec, why, px,
                     fmt(f.get('r6'), pct=True), mv, fmt(f.get('dd_close')), f.get('f_buydays') or '-', f.get('p_buydays') or '-',
                     fmt(f.get('sales_growth')), fmt(f.get('opm_recent')), fmt(f.get('sector_opm')), fmt(f.get('per')), ev, note_info(mk, r['code'])))
     if PX.get('miss'):
