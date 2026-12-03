@@ -30,8 +30,9 @@ HEAD_US = ('#미국시장', '#미국 심리·신용', '#환율·유가', '#시�
 IDX_KR = ['069500', '229200']
 IDX_US = ['SPY', 'IWM', 'QQQ', 'SOXX', 'TLT']
 CARD_US = ('#시세', '#가격', '#분할·배당', '#기관·공매도·내부자')       # ETF라 재무·실적·SEC·영문 뉴스는 뺀다
-NEWS_KO = ['휴전', '이란 공습', '관세', '연준 금리', '한국은행 금리', '반도체 수출 규제', '코스피 외국인']
-NEWS_EN = ['ceasefire', 'Fed rate decision', 'tariffs', 'AI capex', 'oil prices']
+# 뉴스는 고정 주제가 아니라 마감 시황·정책으로 받는다(2026-12-04 — 주제를 박아 두면 국면이 바뀔 때 시장을 움직인 뉴스를 놓친다)
+NEWS_KO = ['코스피 마감', '코스닥 마감', '외국인 순매수 업종', '이번주 증시 일정', '정부 정책 증시']
+NEWS_EN = ['stock market today', 'Wall Street close stocks', 'sector rotation stocks', 'week ahead Wall Street', 'policy stocks Washington']
 DASH_TMP = '/tmp/kf_dash.json'
 PX_TMP = '/tmp/kf_px.json'                 # 오늘 판단에 쓴 가격 — build.py --check가 ref와 견준다
 RAW = 'https://raw.githubusercontent.com/dodary-kfilter/kfilter/main'
@@ -39,10 +40,10 @@ TREASURY = ('https://home.treasury.gov/resource-center/data-chart-center/interes
             '?type=daily_treasury_yield_curve&field_tdr_date_value=%d&page&_format=csv')
 
 
-def get(url, tries=2):
+def get(url, tries=2, headers=None):
     for i in range(tries):
         try:
-            return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': UA}), timeout=20).read().decode('utf-8', 'replace')
+            return urllib.request.urlopen(urllib.request.Request(url, headers=dict({'User-Agent': UA}, **(headers or {}))), timeout=20).read().decode('utf-8', 'replace')
         except Exception:
             time.sleep(1.5 * (i + 1))
     return None
@@ -129,6 +130,19 @@ def kr_sym(code, fd, kf, kosdaq):
     return code + ('.KQ' if m == 'KOSDAQ' else '.KS')
 
 
+def frgn_own(code):
+    """국장 외국인 지분율 흐름 — 60거래일 전 → 20거래일 전 → 지금(%). 다음 금융 투자자별 매매(2026-12-04).
+    국장은 외국인 돈이 대형주의 방향을 정한다 — 매수일 수가 아니라 지분율의 흐름으로 읽는다. 못 받으면 None"""
+    t = get('https://finance.daum.net/api/investor/days?symbolCode=A%s&page=1&perPage=61' % code,
+            headers={'Referer': 'https://finance.daum.net/quotes/A%s' % code, 'Accept': 'application/json'})
+    try:
+        d = [x for x in json.loads(t)['data'] if x.get('foreignOwnSharesRate') is not None]
+        r = lambda i: round(float(d[min(i, len(d) - 1)]['foreignOwnSharesRate']) * 100, 2)
+        return [r(60), r(20), r(0)] if d else None
+    except Exception:
+        return None
+
+
 def fetch_prices():
     """후보 표 전체의 가격 — {mk: {code: hist()}}. 판단은 이 '지금' 가격에서 목표가·손절가를 새로 잡고 ref로 적는다.
     /tmp/kf_px.json에도 써 둔다 — 8단계 점검(build.py --check)이 ref가 오늘 가격인지 이것과 견준다(저장소 밖이라 커밋에 섞이지 않는다)"""
@@ -144,6 +158,8 @@ def fetch_prices():
     for (mk, c, sym), h in zip(jobs, got):
         if h:
             h['sym'] = sym; out[mk][c] = h
+    with ThreadPoolExecutor(8) as ex:                                                    # 국장 외국인 지분율 흐름(2026-12-04)
+        out['fo'] = {c: v for c, v in zip(codes['kr'], ex.map(frgn_own, codes['kr'])) if v}
     try:
         with open(PX_TMP, 'w', encoding='utf-8') as f:
             json.dump(out, f, ensure_ascii=False)
@@ -501,7 +517,7 @@ def print_funnel(PX=None):
         if mk == 'us':
             print('시장|코드|이름|업종(점수)|뽑힌 갈래|지금|1일%|5일%|1개월%|3개월%|일주일 움직임±%|20일선%|거래량 배수|고점 대비%|매출 성장%|최근 분기 성장%|영업이익률%|PER|애널|13F|사건|노트')
         else:
-            print('시장|코드|이름|업종(점수)|뽑힌 갈래|지금|1일%|5일%|1개월%|6개월%|일주일 움직임±%|20일선%|거래량 배수|고점 대비%|외국인|기관|매출 성장%|영업이익률%(업종)|PER|사건|노트')
+            print('시장|코드|이름|업종(점수)|뽑힌 갈래|지금|1일%|5일%|1개월%|6개월%|일주일 움직임±%|20일선%|거래량 배수|고점 대비%|외국인(열흘 매수일 · 지분율% 60일→20일→지금)|기관|매출 성장%|영업이익률%(업종)|PER|사건|노트')
         for r in (C.get(mk) or []):
             f = r.get('facts') or {}; h = (PX.get(mk) or {}).get(r['code']) or {}
             why = '·'.join(w.replace(' 점수 상위', '').replace('(사건·애널·13F·동시 수급)', '') for w in r.get('why_pick') or [])
@@ -520,7 +536,9 @@ def print_funnel(PX=None):
             else:
                 print('kr|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s(%s)|%s|%s|%s' % (
                     r['code'], r.get('name'), sec, why, px,
-                    fmt(f.get('r6'), pct=True), mv, fmt(f.get('dd_close')), f.get('f_buydays') or '-', f.get('p_buydays') or '-',
+                    fmt(f.get('r6'), pct=True), mv, fmt(f.get('dd_close')),
+                    '%s · %s' % (f.get('f_buydays') or '-', '→'.join('%.1f' % v for v in PX['fo'][r['code']]) if r['code'] in (PX.get('fo') or {}) else '지분율 확인 불가'),
+                    f.get('p_buydays') or '-',
                     fmt(f.get('sales_growth')), fmt(f.get('opm_recent')), fmt(f.get('sector_opm')), fmt(f.get('per')), ev, note_info(mk, r['code'])))
     if PX.get('miss'):
         print('가격을 받지 못한 종목(오늘 숫자를 잡을 수 없으니 넣지 않는다): ' + ', '.join(PX['miss']))
@@ -617,7 +635,7 @@ def main():
     print('\n## 지수·자산 자료 카드 — 시황 종합 리포트와 같은 자료 (대용 ETF: KODEX 200=코스피 · KODEX 코스닥150=코스닥 · SPY=S&P 500 · '
           'IWM=러셀 2000 · QQQ=나스닥 · SOXX=필라델피아 반도체 · TLT=미국 장기 국채, 금·비트코인은 위 #미국시장 줄)')
     print('\n'.join(cards(kr, False) + cards(us, True)))
-    print('\n## 지정학·정책 뉴스 제목(최근 2일)')
+    print('\n## 마감 시황·정책 뉴스 제목(최근 2일) — 시장이 그날 무엇 때문에 움직였다고 말하나')
     for q, items in zip(NEWS_KO + NEWS_EN, nw):
         print('- %s: %s' % (q, ' / '.join(items) if items else '없음'))
     print('\n## 지난 판단 요지')
