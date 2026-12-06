@@ -601,13 +601,13 @@ def main():
         return 0
     now = dt.datetime.now(KST)
     print('# 매일 판단 입력 — 모은 시각 %s KST' % now.strftime('%Y-%m-%d %H:%M'))
-    # 지수와의 대결(2026-12-06) — 목표는 하나, 지수를 이겨 돈을 번다. 그동안 판단을 따랐다면 지수보다 더 먹고 덜 깨졌는지가 입력 맨 앞이다
+    # 성적표(2026-12-06) — 목표는 하나, 무조건 돈을 많이 번다. 그동안 판단을 따랐다면 돈을 벌었는지(지수는 비교)가 입력 맨 앞이다
     try:
         sys.path.insert(0, os.path.join(ROOT, 'tools'))
         import scorecard
         print(scorecard.md(scorecard.compute()))
     except Exception as e:
-        print('## 지수와의 대결 — 채점\n- 확인 불가(%s)\n' % str(e)[:120])
+        print('## 성적표 — 그동안 판단대로 샀다면 돈을 벌었나\n- 확인 불가(%s)\n' % str(e)[:120])
     print('## 새 거래 확인 — 절차서 0-4 검토의 출발점')
     print('\n'.join(session_check()[1]))
     print('## 깔때기 재료 새로 받기')

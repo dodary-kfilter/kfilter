@@ -235,7 +235,7 @@ def main(argv):
     if dash:
         M['dash'] = dash
     print('지표 판:', ('%s 모음 %d개' % (dash['at'], len(dash['items']))) if dash else '없음(이 판단 때 모은 것이 없음)')
-    # 지수와의 대결(meta.score, 2026-12-06) — 그동안 판단을 따랐다면 코스피·S&P 500보다 더 먹고 덜 깨졌나. 사이트 리포트 점수판 아래·TOP 20 목록 아래에 나온다.
+    # 성적표(meta.score, 2026-12-06) — 그동안 판단대로 샀다면 돈을 벌었나(코스피·S&P 500은 비교). 사이트 리포트 점수판 아래·TOP 20 목록 아래에 나온다.
     # 계산하지 못하면 지금 top20.json에 있던 것을 그대로 둔다
     M.pop('score', None)
     try:
@@ -245,7 +245,7 @@ def main(argv):
         if sc:
             M['score'] = sc
     except Exception as e:
-        print('· 참고: 지수와의 대결 채점 실패 —', str(e)[:160])
+        print('· 참고: 성적표 계산 실패 —', str(e)[:160])
     if 'score' not in M and os.path.exists(OUT):
         try:
             old = (json.load(open(OUT, encoding='utf-8')).get('meta') or {}).get('score')
@@ -253,7 +253,7 @@ def main(argv):
                 M['score'] = old
         except Exception:
             pass
-    print('지수와의 대결:', ('%s 계산' % M['score']['at']) if M.get('score') else '없음')
+    print('성적표:', ('%s 계산' % M['score']['at']) if M.get('score') else '없음')
     out = {'meta': M, 'kr': res['kr'], 'us': res['us']}
     for mk in ('kr', 'us'):
         for t, lab in (('stable', '안정형'), ('aggressive', '적극형')):

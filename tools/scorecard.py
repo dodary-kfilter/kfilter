@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""지수와의 대결 — 채점 (2026-12-06)
+"""성적표 — 그동안 판단대로 샀다면 돈을 벌었나 (2026-12-06)
 
-목표는 하나다: 무조건 돈을 벌고, 지수를 이긴다. 경쟁자는 국장 코스피, 미장 S&P 500.
-이긴 것은 돈을 벌면서(+) 지수보다 더 번 것 하나다 — 지수보다 덜 빠졌어도 잃었으면 진 것이고, 벌었어도 지수보다 덜 벌었으면 진 것이다.
+목표는 하나다: 무조건 돈을, 많이 번다. 지수(국장 코스피, 미장 S&P 500)는 비교군일 뿐이다 —
+지수가 내린다고 덩달아 잃으면 안 되고, 지수보다 덜 잃었다는 건 변명이 되지 않는다. 지수는 '더 벌 수 있었나'를 재는 잣대다.
 지난 판단(top20/picks.json의 git 기록)을 그대로 따랐다면 어떻게 됐는지를 매긴다.
   - TOP 20: 판단마다 그 목록(안정형·적극형)을 똑같이 나눠 사서 다음 판단까지 들고 간 셈. 목록이 비면 현금(0%).
   - 계좌: 전체 비중(meta.alloc)대로 국장=코스피, 미장=S&P 500, 채권=TLT, 금=금 선물, 비트코인=BTC-USD, 현금=0을 든 셈(환율은 뺌).
-    계좌의 경쟁자는 코스피·S&P 500 반반이다.
+    계좌의 비교군은 코스피·S&P 500 반반이다.
   - 사고파는 값은 판단 시각 직전의 마감가다(국장 15:30, 미장 다음 날 06:00, 비트코인 다음 날 09:00 — 한국시간).
     그래서 판단 시각 뒤 첫 마감부터 그 판단의 목록이 돈을 벌거나 잃는다.
 
@@ -277,22 +277,19 @@ def pct(v):
 
 
 def vs(v, ix):
-    """승은 돈을 벌면서(+) 지수보다 더 번 것 하나"""
-    if v is None or ix is None:
-        return pct(v)
-    d = v - ix
-    if v > 0 and d > 0:
-        return '%s 승(지수 대비 %+.1f%%p)' % (pct(v), d)
-    why = '잃고 지수에도 짐' if (v <= 0 and d <= 0) else ('잃음' if v <= 0 else '지수에 짐')
-    return '%s 패: %s(지수 대비 %+.1f%%p)' % (pct(v), why, d)
+    """돈이 먼저 — 벌었나(+)·잃었나(−). 지수는 비교로만 붙인다"""
+    if v is None:
+        return '확인 불가'
+    tag = '' if v >= 0.05 else (' 잃음' if v <= -0.05 else ' 제자리')
+    return pct(v) + tag + ('' if ix is None else ' (지수 대비 %+.1f%%p)' % (v - ix))
 
 
 def md(sc):
     if not sc:
-        return '## 지수와의 대결 — 채점\n- 확인 불가(판단 기록이나 가격을 받지 못함)\n'
-    L = ['## 지수와의 대결 — 채점 (목표는 하나: 무조건 돈을 벌고, 지수를 이긴다 — 돈을 벌면서 지수보다 더 벌어야 승)',
-         '그동안 판단을 그대로 따랐다면 — TOP 20은 판단마다 그 목록을 똑같이 나눠 사서 다음 판단까지 든 셈(빈 목록은 현금), '
-         '계좌는 전체 비중대로 든 셈(환율 뺌). 경쟁자: 국장 코스피, 미장 S&P 500, 계좌는 코스피·S&P 500 반반. %p는 경쟁자와의 차이.']
+        return '## 성적표 — 그동안 판단대로 샀다면 돈을 벌었나\n- 확인 불가(판단 기록이나 가격을 받지 못함)\n'
+    L = ['## 성적표 — 그동안 판단대로 샀다면 돈을 벌었나 (목표는 하나: 무조건 돈을 많이 번다 · 지수는 비교군일 뿐)',
+         'TOP 20은 판단마다 그 목록을 똑같이 나눠 사서 다음 판단까지 든 셈(빈 목록은 현금), 계좌는 전체 비중대로 든 셈(환율 뺌). '
+         '비교: 국장 코스피, 미장 S&P 500, 계좌는 코스피·S&P 500 반반. 지수가 빠졌다고 덩달아 잃은 건 변명이 되지 않는다.']
     W = sc['mk'].get('kr') or sc['mk'].get('us') or []
     L.append('| | ' + ' | '.join('%s(%s~%s)' % (w['lab'], md_(w['from']), md_(w['to'])) if w['n'] > 1 else '%s(%s)' % (w['lab'], md_(w['to'])) for w in W) + ' |')
     L.append('|---|' + '---|' * len(W))
@@ -300,7 +297,7 @@ def md(sc):
         R = sc['mk'].get(mk) or []
         if not R:
             continue
-        L.append('| %s %s | %s |' % ('국장' if mk == 'kr' else '미장', IX[mk][1], ' | '.join(pct(w['ix']) for w in R)))
+        L.append('| %s 비교: %s | %s |' % ('국장' if mk == 'kr' else '미장', IX[mk][1], ' | '.join(pct(w['ix']) for w in R)))
         for k in LAB:
             L.append('| %s %s | %s |' % ('국장' if mk == 'kr' else '미장', LAB[k], ' | '.join(vs(w[k], w['ix']) for w in R)))
     if sc['acct']:
@@ -310,9 +307,9 @@ def md(sc):
         if not R:
             continue
         w = R[-1]
-        L.append('- %s %s 지수가 오른 %d일: %s %s · 안정형 %s · 적극형 %s / 빠진 %d일: %s %s · 안정형 %s · 적극형 %s · 든 종목 수 평균 안정형 %s·적극형 %s' % (
-            '국장' if mk == 'kr' else '미장', w['lab'], w['up']['n'], IX[mk][1], pct(w['up']['ix']), pct(w['up']['stable']), pct(w['up']['aggressive']),
-            w['dn']['n'], IX[mk][1], pct(w['dn']['ix']), pct(w['dn']['stable']), pct(w['dn']['aggressive']), w['held']['stable'], w['held']['aggressive']))
+        L.append('- %s %s — %s%s 빠진 %d일(%s): 안정형 %s · 적극형 %s / 오른 %d일(%s): 안정형 %s · 적극형 %s · 든 종목 수 평균 안정형 %s·적극형 %s' % (
+            '국장' if mk == 'kr' else '미장', w['lab'], IX[mk][1], '가' if mk == 'kr' else '이', w['dn']['n'], pct(w['dn']['ix']), pct(w['dn']['stable']), pct(w['dn']['aggressive']),
+            w['up']['n'], pct(w['up']['ix']), pct(w['up']['stable']), pct(w['up']['aggressive']), w['held']['stable'], w['held']['aggressive']))
     st = sc.get('stance')
     if st:
         L.append("- 시황 판단 '%s'가 %s 판단부터 %d일째 — 그 판단 뒤 코스피 %s, S&P 500 %s%s" % (
@@ -324,7 +321,7 @@ def md(sc):
 
 
 def site(sc):
-    """top20.json meta.score — 사이트 '지수와의 대결' 표"""
+    """top20.json meta.score — 사이트 '성적표' 표"""
     if not sc:
         return None
     keep = ('lab', 'from', 'to', 'n', 'ix', 'stable', 'aggressive', 'held', 'up', 'dn')
