@@ -62,6 +62,16 @@
   .dsh-s{font-size:12px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
   .dsh-s .up{color:#ff7b72} .dsh-s .dn{color:#4493f8}
   .dsh-gl{font-size:12.5px; font-weight:700; color:var(--txt); margin:10px 0 5px} .dsh-h+.dsh-gl{margin-top:0}
+  .scb{border:1px solid var(--line); border-radius:10px; padding:10px 10px 8px; margin:0 0 14px}
+  .scb-h{font-size:13px; font-weight:700; margin:0 0 2px; line-height:1.45} .scb-r{font-size:12px; color:var(--dim); margin:0 0 6px; line-height:1.45}
+  .scb-t{width:100%; border-collapse:collapse; table-layout:fixed; font-size:12px}
+  .scb-t th{font-weight:400; color:var(--dim); text-align:right; padding:2px 3px 5px; line-height:1.3; vertical-align:bottom; word-break:keep-all}
+  .scb-t th:first-child{width:27%} .scb-t th span,.scb-t td span{display:block; font-size:11px; color:var(--dim)}
+  .scb-t td{text-align:right; padding:5px 3px; border-top:1px solid var(--line); vertical-align:top; line-height:1.35}
+  .scb-t td:first-child{text-align:left; word-break:keep-all} .scb-t tr.ix td{background:rgba(255,255,255,.03)}
+  .scb-t b{font-family:'Space Mono',monospace; font-size:13px} .scb-t b.up{color:#ff7b72} .scb-t b.dn{color:#4493f8}
+  .scb-v{font-size:11px; margin-top:1px; white-space:nowrap} .scb-v.w{color:#3fb950; font-weight:700} .scb-v.l{color:var(--dim)}
+  .scb-f,.scb-n{font-size:11.5px; color:var(--dim); margin-top:6px; line-height:1.5} .scb-n{color:var(--txt)}
   .sct-g{margin:6px 0 4px; font-size:12.5px; color:var(--dim)} .sct{display:flex; flex-wrap:wrap; gap:6px; margin:0 0 6px}
   .sct details{border:1px solid var(--line); border-radius:12px; font-size:12.5px; padding:2px 9px}
   .sct details[open]{flex-basis:100%; border-radius:8px; padding:6px 10px}
@@ -1022,7 +1032,7 @@ ${RULE_BUDGET}
 ★ 외국인 비중 변화는 장내 순매수 외 경로(블록딜·시간외·유상증자 배정 등)로도 생긴다. 순매수 합계와 비중 변화가 크게 어긋나면 "장외 유입 추정, 사유 확인 불가"로 명시하라.`;
 
 // ── 번들 경로(국장 개별 5경로) — 자료는 명령 한 번. 수집 지시를 싣지 않는다 ──
-const PROMPT_VER='v71';   // v71(2026-12-06): 지시문은 v67과 같음 — 판단 갱신 버튼이 루틴에 보내는 이유 글을 절차서(방법은 자유)에 맞춰 바꿈 / v70(2026-12-06): 지시문은 v67과 같음 — 오늘의 시황 리포트를 점수판 → 리포트 순으로, 검토 줄은 맨 뒤로 옮겨 열린 페이지가 새로 불러오게 올림 / v69(2026-11-30): 지시문은 v67과 같음 — 13F 보유 현황 화면을 더해 열린 페이지가 새로 불러오게 올림 / v68: TOP 20 화면 순서 / v67(2026-11-29): TOP 20 종목 프롬프트 — 단기(길어도 일주일) / v66: 오늘·내일 / v65: 선별 기간 한 달 / v64: 롱숏 대칭 — 액션 롱/롱 대기/숏 대기/숏, 진입 가격, 시황 종합의 갈래별 도착점
+const PROMPT_VER='v72';   // v72(2026-12-06): 지시문은 v67과 같음 — '지수와의 대결' 채점 표(리포트 점수판 아래·TOP 20 목록 아래)를 더해 열린 페이지가 새로 불러오게 올림 / v71(2026-12-06): 지시문은 v67과 같음 — 판단 갱신 버튼이 루틴에 보내는 이유 글을 절차서(방법은 자유)에 맞춰 바꿈 / v70(2026-12-06): 지시문은 v67과 같음 — 오늘의 시황 리포트를 점수판 → 리포트 순으로, 검토 줄은 맨 뒤로 옮겨 열린 페이지가 새로 불러오게 올림 / v69(2026-11-30): 지시문은 v67과 같음 — 13F 보유 현황 화면을 더해 열린 페이지가 새로 불러오게 올림 / v68: TOP 20 화면 순서 / v67(2026-11-29): TOP 20 종목 프롬프트 — 단기(길어도 일주일) / v66: 오늘·내일 / v65: 선별 기간 한 달 / v64: 롱숏 대칭 — 액션 롱/롱 대기/숏 대기/숏, 진입 가격, 시황 종합의 갈래별 도착점
 document.addEventListener('DOMContentLoaded',()=>{const e=document.getElementById('pver');if(e)e.textContent=PROMPT_VER;});
 // ── 구버전 감지 — 오래 열려 있던 탭이 옛 페이지로 복원되면 지시문도 옛것이다. 최신 index.html의 PROMPT_VER과 비교해 다르면 표시한다 ──
 let verChecked=0, verStale=false;          // verStale = 새 판의 버전(예: 'v64') — 있으면 이 페이지가 옛 판이다
@@ -2193,7 +2203,8 @@ function t20View(d){
       : '<div class="mvr" style="color:var(--dim)">'+(mk==='kr'?'국장':'미장')+'은 오늘 바뀐 종목이 없습니다.</div>')+'</div>';
   // 목록이 먼저, 판단 요지·편입·편출은 뒤에(2026-11-30 — 내용부터 봐야 한다)
   return seg+pick+'<div class="sec"><div class="sechd" style="color:var(--dim);font-weight:400">'+desc+'</div>'
-    +(L.length ? '<div class="cards">'+L.map((r,i)=>t20Card(r,i+1,mk,t,i)).join('')+'</div>' : '<div class="empty" style="padding:12px 0">종목이 없습니다.</div>')+'</div>'+rp+mvb;
+    +(L.length ? '<div class="cards">'+L.map((r,i)=>t20Card(r,i+1,mk,t,i)).join('')+'</div>' : '<div class="empty" style="padding:12px 0">종목이 없습니다.</div>')+'</div>'
+    +scoreBlock(M.score, mk)+rp+mvb;                                    // 목록 바로 아래 — 이 목록대로 샀다면 지수를 이겼나(2026-12-06)
 }
 const t20v=v=>(v==null||v===''||Number.isNaN(v)) ? '—' : v;                 // 빠진 값은 —
 const t20p=v=>(v==null||Number.isNaN(+v)) ? '—' : fmtPct(+v);
@@ -2637,6 +2648,36 @@ function dashBlock(D){
   return '<div class="dsh"><div class="dsh-h">'+[when, seg('변화는 전 거래일 대비')].join(' · ')+'</div>'
     +G.map(([lab,L])=>(G.length>1?'<div class="dsh-gl">'+lab+'</div>':'')+'<div class="dsh-g">'+L.map(tile).join('')+'</div>').join('')+'</div>';
 }
+// 지수와의 대결(2026-12-06) — 목표는 하나: 무조건 돈을 벌고 지수를 이긴다. 그동안 판단을 그대로 따랐다면 어땠는지(top20.json meta.score ← tools/scorecard.py)
+// 승은 돈을 벌면서(값이 +) 지수보다 더 번 것(%p가 +) 하나 — 덜 빠졌어도 잃었으면 패, 벌었어도 지수보다 덜 벌었으면 패
+function scorePct(v){ return (v==null||isNaN(v)) ? '확인 불가' : (v>0?'+':'')+(+v).toFixed(1)+'%'; }
+function scoreCell(v, ix, isIx){
+  if(v==null||isNaN(v)) return '<td>—</td>';
+  const c=v>0?'up':(v<0?'dn':'');
+  let s='<td><b class="'+c+'">'+scorePct(v)+'</b>';
+  if(!isIx && ix!=null && !isNaN(ix)){ const d=v-ix, win=(v>0 && d>0);
+    s+='<div class="scb-v '+(win?'w':'l')+'">'+(win?'승 ':'패 ')+(d>=0?'+':'')+d.toFixed(1)+'%p</div>'; }
+  return s+'</td>';
+}
+function scoreBlock(S, mk){
+  if(!S || !S.mk) return '';
+  const MK=mk ? [mk] : ['kr','us'], W=S.mk[MK[0]]||[];
+  if(!W.length) return '';
+  const IXN={kr:'코스피', us:'S&amp;P 500'}, MKN={kr:'국장', us:'미장'};
+  const md=d=>{ d=String(d||''); return (+d.slice(5,7))+'/'+(+d.slice(8,10)); };
+  let rows='';
+  MK.forEach(m=>{ const R=S.mk[m]||[]; if(!R.length) return;
+    rows+='<tr class="ix"><td>'+MKN[m]+' '+IXN[m]+'</td>'+R.map(w=>scoreCell(w.ix,null,true)).join('')+'</tr>';
+    [['stable','안정형'],['aggressive','적극형']].forEach(([k,l])=>{ rows+='<tr><td>'+l+'</td>'+R.map(w=>scoreCell(w[k], w.ix)).join('')+'</tr>'; }); });
+  if(!mk && (S.acct||[]).length)
+    rows+='<tr class="ix"><td>비중대로 계좌<span>코스피·S&amp;P 반반과 비교</span></td>'+S.acct.map(a=>scoreCell(a.acct, a.bench)).join('')+'</tr>';
+  const st=S.stance, stl=(!mk && st && st.text) ? '<div class="scb-n">시황 판단 \''+esc(st.text)+'\' — '+md(st.since)+' 판단부터 '+esc(st.days)+'일째, 그 뒤 코스피 '+scorePct(st.kr)+' · S&amp;P 500 '+scorePct(st.us)+'</div>' : '';
+  return '<div class="scb"><div class="scb-h">지수와의 대결 — 그동안 판단대로 샀다면</div>'
+    +'<div class="scb-r">이기는 건 하나: 돈을 벌면서 지수보다 더 버는 것 — 덜 빠졌어도 잃었으면 패</div>'
+    +'<table class="scb-t"><tr><th></th>'+W.map(w=>'<th>'+esc(w.lab)+'<span>'+(w.n>1 ? md(w.from)+'~'+md(w.to) : md(w.to))+'</span></th>').join('')+'</tr>'+rows+'</table>'
+    +'<div class="scb-f">TOP 20은 판단마다 목록을 똑같이 나눠 사서 다음 판단까지 든 셈(빈 목록은 현금)'+(mk ? '' : ' · 계좌는 전체 비중대로 든 셈(환율 뺌)')+' · %p는 지수와의 차이 · '+esc(mdwt(S.at))+' 계산</div>'
+    +stl+'</div>';
+}
 function sectorsBlock(S){
   if(!S || !((S.kr||[]).length || (S.us||[]).length)) return '';
   const ord={'확대':0,'중립':1,'축소':2}, cls={'확대':'up','중립':'mid','축소':'dn'}, ar={'확대':'▲ ','중립':'','축소':'▼ '};
@@ -2669,7 +2710,7 @@ function dailyReport(TM){
   const RV=TM.review||null;
   const tail=(RV && RV.note) ? '<div class="drp-end"><div class="drp-at">검토 · '+esc(mdwt(RV.at||TM.judged_at))+'</div><div class="drp-rv">'+rpInline(String(RV.note))+'</div></div>'
                              : '<div class="drp-end"><div class="drp-at">판단 · '+esc(TM.judged_at||TM.judged||'')+' 기준</div></div>';
-  return '<div class="drp">'+late+dashBlock(TM.dash)+html+tail+'</div>';
+  return '<div class="drp">'+late+dashBlock(TM.dash)+scoreBlock(TM.score)+html+tail+'</div>';     // 점수판 → 지수와의 대결(2026-12-06) → 리포트
 }
 function idxBlock(){
   const btn=(k,label,cls)=>'<button type="button" class="copybtn'+(cls?' '+cls:'')+'" data-label="'+esc(label)+'" onclick="copyIndex(event,\''+k+'\')" title="'+esc(label)+' 리포트 프롬프트 → Claude에 붙여넣기">'+esc(label)+'</button>';
