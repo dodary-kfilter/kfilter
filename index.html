@@ -91,6 +91,7 @@
   .drp{display:block; margin:18px 0 6px; padding:16px 16px 10px; border:1px solid var(--line); border-radius:12px; background:var(--panel)}
   /* 글씨 크기(2026-11-29): 타이틀 18 > 큰 단락 17.5 > 작은 제목 16 > 단락의 판단 줄 15.5 > 본문·목록 15 > 요약 13 > 작은 글씨 12~12.5 */
   .drp-at{font-size:12.5px; color:var(--dim); margin:0 0 10px}
+  .drp-end{margin-top:18px; padding-top:12px; border-top:1px solid var(--line)}
   .drp-rv{font-size:13.5px; line-height:1.6; margin:-4px 0 12px; padding:6px 10px; border-left:3px solid #58a6ff; background:rgba(88,166,255,.06); border-radius:0 6px 6px 0}
   .drp-title{font-size:18px; font-weight:800; line-height:1.45; margin:0 0 12px}
   .drp-h2{font-size:17.5px; font-weight:800; margin:22px 0 8px; padding-top:14px; border-top:1px solid var(--line)}
@@ -1021,7 +1022,7 @@ ${RULE_BUDGET}
 ★ 외국인 비중 변화는 장내 순매수 외 경로(블록딜·시간외·유상증자 배정 등)로도 생긴다. 순매수 합계와 비중 변화가 크게 어긋나면 "장외 유입 추정, 사유 확인 불가"로 명시하라.`;
 
 // ── 번들 경로(국장 개별 5경로) — 자료는 명령 한 번. 수집 지시를 싣지 않는다 ──
-const PROMPT_VER='v69';   // v69(2026-11-30): 지시문은 v67과 같음 — 13F 보유 현황 화면을 더해 열린 페이지가 새로 불러오게 올림 / v68: TOP 20 화면 순서 / v67(2026-11-29): TOP 20 종목 프롬프트 — 단기(길어도 일주일) / v66: 오늘·내일 / v65: 선별 기간 한 달 / v64: 롱숏 대칭 — 액션 롱/롱 대기/숏 대기/숏, 진입 가격, 시황 종합의 갈래별 도착점
+const PROMPT_VER='v70';   // v70(2026-12-06): 지시문은 v67과 같음 — 오늘의 시황 리포트를 점수판 → 리포트 순으로, 검토 줄은 맨 뒤로 옮겨 열린 페이지가 새로 불러오게 올림 / v69(2026-11-30): 지시문은 v67과 같음 — 13F 보유 현황 화면을 더해 열린 페이지가 새로 불러오게 올림 / v68: TOP 20 화면 순서 / v67(2026-11-29): TOP 20 종목 프롬프트 — 단기(길어도 일주일) / v66: 오늘·내일 / v65: 선별 기간 한 달 / v64: 롱숏 대칭 — 액션 롱/롱 대기/숏 대기/숏, 진입 가격, 시황 종합의 갈래별 도착점
 document.addEventListener('DOMContentLoaded',()=>{const e=document.getElementById('pver');if(e)e.textContent=PROMPT_VER;});
 // ── 구버전 감지 — 오래 열려 있던 탭이 옛 페이지로 복원되면 지시문도 옛것이다. 최신 index.html의 PROMPT_VER과 비교해 다르면 표시한다 ──
 let verChecked=0, verStale=false;          // verStale = 새 판의 버전(예: 'v64') — 있으면 이 페이지가 옛 판이다
@@ -2664,10 +2665,11 @@ function dailyReport(TM){
     html = i>=0 ? injectAfter(L.slice(0,i).join('\n'), secRe, sb)+rc+rpFold(L.slice(i).join('\n')) : injectAfter(md, secRe, sb)+rc; }
   const late=staleOf().judge ? '<div class="stalebar">오늘 판단이 아직 없습니다 — 아래는 '+esc(TM.judged_at||TM.judged||'')+' 판단입니다</div>' : '';
   // 검토 줄(2026-11-29) — 판단은 매번 검토하고 필요한 만큼만 고친다. 바뀐 것이 없어도 검토 시각과 '바뀐 것 없음'을 보여 준다(마지막으로 시장을 확인한 때)
+  // 2026-12-06: 점수판이 맨 앞, 그다음 리포트 — 검토 줄은 맨 뒤로 옮겼다
   const RV=TM.review||null;
-  const head=(RV && RV.note) ? '<div class="drp-at">오늘의 시황 리포트 · '+esc(mdwt(RV.at||TM.judged_at))+' 검토</div><div class="drp-rv">'+rpInline(String(RV.note))+'</div>'
-                             : '<div class="drp-at">오늘의 시황 리포트 · '+esc(TM.judged_at||TM.judged||'')+' 기준</div>';
-  return '<div class="drp">'+late+head+dashBlock(TM.dash)+html+'</div>';
+  const tail=(RV && RV.note) ? '<div class="drp-end"><div class="drp-at">검토 · '+esc(mdwt(RV.at||TM.judged_at))+'</div><div class="drp-rv">'+rpInline(String(RV.note))+'</div></div>'
+                             : '<div class="drp-end"><div class="drp-at">판단 · '+esc(TM.judged_at||TM.judged||'')+' 기준</div></div>';
+  return '<div class="drp">'+late+dashBlock(TM.dash)+html+tail+'</div>';
 }
 function idxBlock(){
   const btn=(k,label,cls)=>'<button type="button" class="copybtn'+(cls?' '+cls:'')+'" data-label="'+esc(label)+'" onclick="copyIndex(event,\''+k+'\')" title="'+esc(label)+' 리포트 프롬프트 → Claude에 붙여넣기">'+esc(label)+'</button>';
