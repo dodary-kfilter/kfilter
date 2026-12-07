@@ -49,15 +49,17 @@ def kst_time(s):
 
 
 def stance_of(md):
-    """리포트 '4. 오늘 판단'의 '위험을 늘릴 때·유지할 때·줄일 때' — 시장마다 다르게 썼으면('/'로 나눠) 이어 붙인다"""
-    i = md.find('오늘 판단')
-    head = [l for l in (md[i:i + 600] if i >= 0 else '').split('\n') if l.strip().startswith('###')][:1]
+    """리포트 '## 4. 오늘 판단' 바로 아래 '###'의 '위험을 늘릴 때·유지할 때·줄일 때' — 시장마다 다르게 썼으면('/'로 나눠) 이어 붙인다"""
+    m = re.search(r'^#{2,3}\s*4\.?\s*오늘 판단.*$', md, re.M)
+    if not m:
+        return ''
+    head = [l for l in md[m.end():m.end() + 800].split('\n') if l.strip().startswith('###')][:1]
     out = []
     for part in (head[0].split('/') if head else []):
         v = re.search(r'(늘릴|유지할|줄일)\s*때', part)
         if v:
-            m = '국장 ' if '국장' in part else ('미장 ' if '미장' in part else '')
-            out.append(m + '위험을 ' + v.group(1) + ' 때')
+            mk = '국장 ' if '국장' in part else ('미장 ' if '미장' in part else '')
+            out.append(mk + '위험을 ' + v.group(1) + ' 때')
     return ' · '.join(out)
 
 
@@ -238,22 +240,33 @@ def compute(force=False):
         us = window_ix(P, '^GSPC', 'us', w['from'], w['to'], now)
         out['acct'].append({'lab': w['lab'], 'from': w['from'], 'to': w['to'], 'acct': round(comp([e['c'] for e in E]), 2),
                             'kr': kr, 'us': us, 'bench': round((kr + us) / 2, 2) if kr is not None and us is not None else None})
-    # 시황 판단이 언제부터 같은가 — 리포트에 '위험을 … 때'가 있는 판단만 센다
+    def since_ix(sym, cal, lo):
+        s = P.get(('ix', sym)) or {}
+        ds = [d for d in sorted(s) if close_time(cal, d) <= now]
+        b = [d for d in ds if close_time(cal, d) <= lo]
+        return round((s[ds[-1]] / s[b[-1]] - 1) * 100, 2) if b and ds else None
+    # 이름(늘릴·유지·줄일)보다 돈 — 주식 비중(국장+미장)이 지금과 ±5%p 안에서 이어진 날수와 그사이 지수.
+    # 이름만 바꾸고 비중을 그대로 둔 판단도 이어진 것으로 센다(2026-12-07)
+    sw = lambda o: float((o['alloc'] or {}).get('kr') or 0) + float((o['alloc'] or {}).get('us') or 0)
+    W = [o for o in J if o['alloc']]
+    if W:
+        cur = sw(W[-1])
+        i = len(W) - 1
+        while i > 0 and abs(sw(W[i - 1]) - cur) <= 5:
+            i -= 1
+        lo = W[i]['t']
+        out['hold'] = {'w': cur, 'kr_w': (W[-1]['alloc'] or {}).get('kr'), 'us_w': (W[-1]['alloc'] or {}).get('us'),
+                       'since': W[i]['at'], 'first_known': W[0]['at'], 'days': (now.date() - lo.date()).days,
+                       'kr': since_ix('^KS11', 'kr', lo), 'us': since_ix('^GSPC', 'us', lo), 'stance': J[-1]['stance']}
     S = [o for o in J if o['stance']]
     if S:
         cur = S[-1]['stance']
         i = len(S) - 1
         while i > 0 and S[i - 1]['stance'] == cur:
             i -= 1
-        since = S[i]
-        lo = since['t']
-        def from_judge(sym, cal):
-            s = P.get(('ix', sym)) or {}
-            ds = [d for d in sorted(s) if close_time(cal, d) <= now]
-            b = [d for d in ds if close_time(cal, d) <= lo]
-            return round((s[ds[-1]] / s[b[-1]] - 1) * 100, 2) if b and ds else None
-        out['stance'] = {'text': cur, 'since': since['at'], 'first_known': S[0]['at'], 'days': (now.date() - lo.date()).days,
-                         'kr': from_judge('^KS11', 'kr'), 'us': from_judge('^GSPC', 'us')}
+        lo = S[i]['t']
+        out['stance'] = {'text': cur, 'since': S[i]['at'], 'first_known': S[0]['at'], 'days': (now.date() - lo.date()).days,
+                         'kr': since_ix('^KS11', 'kr', lo), 'us': since_ix('^GSPC', 'us', lo)}
     missing = sorted(c for (mk, c), v in P.items() if not v and mk != 'ix')
     out['missing'] = missing[:20]
     try:
@@ -277,17 +290,17 @@ def pct(v):
 
 
 def vs(v, ix):
-    """돈이 먼저 — 벌었나(+)·잃었나(−). 지수는 비교로만 붙인다"""
+    """절대 수익률(번 돈)이 먼저, 상대 수익률(지수와의 차이)은 비교로만"""
     if v is None:
         return '확인 불가'
     tag = '' if v >= 0.05 else (' 잃음' if v <= -0.05 else ' 제자리')
-    return pct(v) + tag + ('' if ix is None else ' (지수 대비 %+.1f%%p)' % (v - ix))
+    return '절대 ' + pct(v) + tag + ('' if ix is None else ' · 상대 %+.1f%%p' % (v - ix))
 
 
 def md(sc):
     if not sc:
         return '## 성적표 — 그동안 판단대로 샀다면 돈을 벌었나\n- 확인 불가(판단 기록이나 가격을 받지 못함)\n'
-    L = ['## 성적표 — 그동안 판단대로 샀다면 돈을 벌었나 (목표는 하나: 무조건 돈을 많이 번다 · 지수는 비교군일 뿐)',
+    L = ['## 성적표 — 그동안 판단대로 샀다면 돈을 벌었나 (목표는 절대 수익률 — 무조건 돈을 많이 번다 · 상대 수익률은 지수와의 차이, 비교로만)',
          'TOP 20은 판단마다 그 목록을 똑같이 나눠 사서 다음 판단까지 든 셈(빈 목록은 현금), 계좌는 전체 비중대로 든 셈(환율 뺌). '
          '비교: 국장 코스피, 미장 S&P 500, 계좌는 코스피·S&P 500 반반. 지수가 빠졌다고 덩달아 잃은 건 변명이 되지 않는다.']
     W = sc['mk'].get('kr') or sc['mk'].get('us') or []
@@ -310,11 +323,11 @@ def md(sc):
         L.append('- %s %s — %s%s 빠진 %d일(%s): 안정형 %s · 적극형 %s / 오른 %d일(%s): 안정형 %s · 적극형 %s · 든 종목 수 평균 안정형 %s·적극형 %s' % (
             '국장' if mk == 'kr' else '미장', w['lab'], IX[mk][1], '가' if mk == 'kr' else '이', w['dn']['n'], pct(w['dn']['ix']), pct(w['dn']['stable']), pct(w['dn']['aggressive']),
             w['up']['n'], pct(w['up']['ix']), pct(w['up']['stable']), pct(w['up']['aggressive']), w['held']['stable'], w['held']['aggressive']))
-    st = sc.get('stance')
-    if st:
-        L.append("- 시황 판단 '%s'가 %s 판단부터 %d일째 — 그 판단 뒤 코스피 %s, S&P 500 %s%s" % (
-            st['text'], md_(st['since']), st['days'], pct(st['kr']), pct(st['us']),
-            ' (리포트에 판단이 적힌 기록이 이때부터라 실제로는 더 길 수 있다)' if st['since'] == st['first_known'] else ''))
+    h = sc.get('hold')
+    if h:
+        L.append("- 주식 비중(국장 %s%%+미장 %s%%=%s%%)이 ±5%%p 안에서 %s 판단부터 %s — 그사이 코스피 %s, S&P 500 %s%s. 지금 판단 이름: '%s'" % (
+            h['kr_w'], h['us_w'], ('%g' % h['w']), md_(h['since']), ('오늘부터' if h['days'] == 0 else '%d일째' % h['days']), pct(h['kr']), pct(h['us']),
+            ' (기록이 이때부터라 실제로는 더 길 수 있다)' if h['since'] == h['first_known'] else '', h.get('stance') or '확인 불가'))
     if sc.get('missing'):
         L.append('- 가격을 받지 못해 빠진 종목: ' + ', '.join(sc['missing']))
     return '\n'.join(L) + '\n'
@@ -326,7 +339,7 @@ def site(sc):
         return None
     keep = ('lab', 'from', 'to', 'n', 'ix', 'stable', 'aggressive', 'held', 'up', 'dn')
     return {'at': sc['at'], 'mk': {mk: [{k: w[k] for k in keep} for w in (sc['mk'].get(mk) or [])] for mk in IX},
-            'acct': sc['acct'], 'stance': sc.get('stance')}
+            'acct': sc['acct'], 'stance': sc.get('stance'), 'hold': sc.get('hold')}
 
 
 if __name__ == '__main__':
