@@ -1033,7 +1033,7 @@ ${RULE_BUDGET}
 ★ 외국인 비중 변화는 장내 순매수 외 경로(블록딜·시간외·유상증자 배정 등)로도 생긴다. 순매수 합계와 비중 변화가 크게 어긋나면 "장외 유입 추정, 사유 확인 불가"로 명시하라.`;
 
 // ── 번들 경로(국장 개별 5경로) — 자료는 명령 한 번. 수집 지시를 싣지 않는다 ──
-const PROMPT_VER='v74';   // v74(2026-12-07): 지시문은 v67과 같음 — 성적표에 절대 수익률·상대 수익률 이름을 붙임 / v73(2026-12-06): 지시문은 v67과 같음 — 성적표를 돈 먼저(벌었나·잃었나), 지수는 비교로만 / v72(2026-12-06): 지시문은 v67과 같음 — 성적표(리포트 점수판 아래·TOP 20 목록 아래)를 더해 열린 페이지가 새로 불러오게 올림 / v71(2026-12-06): 지시문은 v67과 같음 — 판단 갱신 버튼이 루틴에 보내는 이유 글을 절차서(방법은 자유)에 맞춰 바꿈 / v70(2026-12-06): 지시문은 v67과 같음 — 오늘의 시황 리포트를 점수판 → 리포트 순으로, 검토 줄은 맨 뒤로 옮겨 열린 페이지가 새로 불러오게 올림 / v69(2026-11-30): 지시문은 v67과 같음 — 13F 보유 현황 화면을 더해 열린 페이지가 새로 불러오게 올림 / v68: TOP 20 화면 순서 / v67(2026-11-29): TOP 20 종목 프롬프트 — 단기(길어도 일주일) / v66: 오늘·내일 / v65: 선별 기간 한 달 / v64: 롱숏 대칭 — 액션 롱/롱 대기/숏 대기/숏, 진입 가격, 시황 종합의 갈래별 도착점
+const PROMPT_VER='v75';   // v75(2026-12-07): 지시문은 v67과 같음 — 성적표를 사이트에서 뺌(판단 자료에만) / v74(2026-12-07): 지시문은 v67과 같음 — 성적표에 절대 수익률·상대 수익률 이름을 붙임 / v73(2026-12-06): 지시문은 v67과 같음 — 성적표를 돈 먼저(벌었나·잃었나), 지수는 비교로만 / v72(2026-12-06): 지시문은 v67과 같음 — 성적표(리포트 점수판 아래·TOP 20 목록 아래)를 더해 열린 페이지가 새로 불러오게 올림 / v71(2026-12-06): 지시문은 v67과 같음 — 판단 갱신 버튼이 루틴에 보내는 이유 글을 절차서(방법은 자유)에 맞춰 바꿈 / v70(2026-12-06): 지시문은 v67과 같음 — 오늘의 시황 리포트를 점수판 → 리포트 순으로, 검토 줄은 맨 뒤로 옮겨 열린 페이지가 새로 불러오게 올림 / v69(2026-11-30): 지시문은 v67과 같음 — 13F 보유 현황 화면을 더해 열린 페이지가 새로 불러오게 올림 / v68: TOP 20 화면 순서 / v67(2026-11-29): TOP 20 종목 프롬프트 — 단기(길어도 일주일) / v66: 오늘·내일 / v65: 선별 기간 한 달 / v64: 롱숏 대칭 — 액션 롱/롱 대기/숏 대기/숏, 진입 가격, 시황 종합의 갈래별 도착점
 document.addEventListener('DOMContentLoaded',()=>{const e=document.getElementById('pver');if(e)e.textContent=PROMPT_VER;});
 // ── 구버전 감지 — 오래 열려 있던 탭이 옛 페이지로 복원되면 지시문도 옛것이다. 최신 index.html의 PROMPT_VER과 비교해 다르면 표시한다 ──
 let verChecked=0, verStale=false;          // verStale = 새 판의 버전(예: 'v64') — 있으면 이 페이지가 옛 판이다
@@ -2205,7 +2205,7 @@ function t20View(d){
   // 목록이 먼저, 판단 요지·편입·편출은 뒤에(2026-11-30 — 내용부터 봐야 한다)
   return seg+pick+'<div class="sec"><div class="sechd" style="color:var(--dim);font-weight:400">'+desc+'</div>'
     +(L.length ? '<div class="cards">'+L.map((r,i)=>t20Card(r,i+1,mk,t,i)).join('')+'</div>' : '<div class="empty" style="padding:12px 0">종목이 없습니다.</div>')+'</div>'
-    +scoreBlock(M.score, mk)+rp+mvb;                                    // 목록 바로 아래 — 이 목록대로 샀다면 돈을 벌었나(2026-12-06)
+    +rp+mvb;                                                            // 성적표는 사이트에 띄우지 않는다(2026-12-07)
 }
 const t20v=v=>(v==null||v===''||Number.isNaN(v)) ? '—' : v;                 // 빠진 값은 —
 const t20p=v=>(v==null||Number.isNaN(+v)) ? '—' : fmtPct(+v);
@@ -2712,7 +2712,7 @@ function dailyReport(TM){
   const RV=TM.review||null;
   const tail=(RV && RV.note) ? '<div class="drp-end"><div class="drp-at">검토 · '+esc(mdwt(RV.at||TM.judged_at))+'</div><div class="drp-rv">'+rpInline(String(RV.note))+'</div></div>'
                              : '<div class="drp-end"><div class="drp-at">판단 · '+esc(TM.judged_at||TM.judged||'')+' 기준</div></div>';
-  return '<div class="drp">'+late+dashBlock(TM.dash)+scoreBlock(TM.score)+html+tail+'</div>';     // 점수판 → 성적표(2026-12-06) → 리포트
+  return '<div class="drp">'+late+dashBlock(TM.dash)+html+tail+'</div>';     // 점수판 → 리포트 (성적표는 사이트에 띄우지 않는다 — 2026-12-07, 판단 자료에만)
 }
 function idxBlock(){
   const btn=(k,label,cls)=>'<button type="button" class="copybtn'+(cls?' '+cls:'')+'" data-label="'+esc(label)+'" onclick="copyIndex(event,\''+k+'\')" title="'+esc(label)+' 리포트 프롬프트 → Claude에 붙여넣기">'+esc(label)+'</button>';
