@@ -100,6 +100,14 @@ def yahoo(sym, t0, t1):
             res = j['chart']['result'][0]
             c = res['indicators']['quote'][0]['close']
             out = {dt.datetime.fromtimestamp(ts, dt.timezone.utc).strftime('%Y-%m-%d'): v for ts, v in zip(res['timestamp'], c) if v}
+            # 국장 일봉은 야후에 하루 늦게 붙기도 한다(12/9 새벽에 12/8 봉이 없었다) — 마지막 봉보다 새 날짜의 시세가 있으면 그 날의 값으로 붙인다.
+            # 장중 값이면 market_rows의 마감 시각 거르기가 빼 준다
+            m = res.get('meta') or {}
+            rp, rt = m.get('regularMarketPrice'), m.get('regularMarketTime')
+            if out and rp and rt:
+                d = dt.datetime.fromtimestamp(rt + int(m.get('gmtoffset') or 0), dt.timezone.utc).strftime('%Y-%m-%d')
+                if d > max(out):
+                    out[d] = rp
             if out:
                 return out
         except Exception:
