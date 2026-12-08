@@ -26,17 +26,24 @@ H_HK = {'User-Agent': UA, 'Referer': 'https://consensus.hankyung.com/'}
 KR_DAYS = 150
 
 
-def get(url, headers, tries=3, timeout=25):
+FAIL = {}
+
+
+def get(url, headers, tries=3, timeout=25, pause=0.0, backoff=1.5):
     for i in range(tries):
+        if pause:
+            time.sleep(pause)
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout) as r:
                 return r.read()
         except urllib.error.HTTPError as e:
+            FAIL[e.code] = FAIL.get(e.code, 0) + 1
             if e.code in (404, 400):
                 return None
-        except Exception:
-            pass
-        time.sleep(1.5 * (i + 1))
+        except Exception as e:
+            k = type(e).__name__
+            FAIL[k] = FAIL.get(k, 0) + 1
+        time.sleep(backoff * (i + 1))
     return None
 
 
@@ -52,6 +59,9 @@ def chg(cur, prev):
 
 
 # ── 미장 ─────────────────────────────────────────────────────────────
+PT_FOR = set()                                                  # 목표가·의견 수까지 받을 종목(후보·지금 TOP 20) — 나머지는 EPS 추정 변화만
+
+
 def us_one(tk):
     sym = tk                                                    # 나스닥 API는 BRK.B를 그대로 받는다
     out = {}
@@ -69,7 +79,7 @@ def us_one(tk):
         out.update({'up': v('quarterDataUp') + v('yearDataUp'), 'dn': v('quarterDataDown') + v('yearDataDown')})
     except Exception:
         pass
-    b = get('https://api.nasdaq.com/api/analyst/%s/targetprice' % urllib.parse.quote(sym), H_NQ)
+    b = get('https://api.nasdaq.com/api/analyst/%s/targetprice' % urllib.parse.quote(sym), H_NQ) if (not PT_FOR or tk in PT_FOR) else None
     try:
         d = (json.loads(b) or {}).get('data') or {}
         o = d.get('consensusOverview') or {}
@@ -111,7 +121,7 @@ def kr_reports(code, today):
     s = (today - dt.timedelta(days=KR_DAYS)).isoformat()
     u = ('https://consensus.hankyung.com/analysis/list?search_text=%s&report_type=CO&pagenum=100&sdate=%s&edate=%s&now_page=1'
          % (code, s, today.isoformat()))
-    b = get(u, H_HK)
+    b = get(u, H_HK, tries=4, timeout=30, pause=0.4, backoff=4)   # GitHub 서버에서 몰아 받으면 3분의 2가 막혔다(12/9) — 천천히
     if b is None:
         return None
     for enc in ('utf-8', 'euc-kr'):
@@ -183,11 +193,18 @@ def universe():
         c = code(y)
         if c not in us:
             us.append(c)
-    # 지금 TOP 20·후보에 있는데 목록 밖인 종목도 함께(범위 밖이면 거의 없다)
+    # 지금 TOP 20·후보에 있는데 목록 밖인 종목도 함께(범위 밖이면 거의 없다). 후보·TOP 20은 목표가·의견 수까지 받는다
     try:
         C = json.load(open(os.path.join(ROOT, 'lists', 'candidates.json'), encoding='utf-8'))
         kr += [r['code'] for r in C.get('kr') or [] if r['code'] not in kr]
         us += [r['code'] for r in C.get('us') or [] if r['code'] not in us]
+        PT_FOR.update(r['code'] for r in C.get('us') or [])
+    except Exception:
+        pass
+    try:
+        P = json.load(open(os.path.join(ROOT, 'top20', 'picks.json'), encoding='utf-8'))
+        PT_FOR.update(x['code'] for t in ('stable', 'aggressive') for x in (P.get('us') or {}).get(t) or [])
+        PT_FOR.update(x['code'] for x in (P.get('meta') or {}).get('recos') or [] if x.get('mk') == 'us')
     except Exception:
         pass
     return kr, us
@@ -214,17 +231,23 @@ def main():
     if only in (None, 'us'):
         with ThreadPoolExecutor(6) as ex:
             got = dict(ex.map(us_one, us))
+        prev = out['us'] or {}
+        for k, v in got.items():                                # 목표가를 이번에 안 받은 종목은 지난 목표가·의견 수를 이어 쓴다
+            if v and 'pt' not in v and prev.get(k):
+                v.update({x: prev[k].get(x) for x in ('pt', 'pt_lo', 'pt_hi', 'bhs', 'bhs1m', 'bhs3m') if x in prev[k]})
         ok = {k: v for k, v in got.items() if v}
         out['us'] = ok if len(ok) >= len(us) * 0.5 else (out['us'] or ok)      # 절반도 못 받으면 지난 것을 둔다
         if len(ok) < len(us) * 0.9:
             out['err'].append('미장 %d/%d만 받음' % (len(ok), len(us)))
     if only in (None, 'kr'):
-        with ThreadPoolExecutor(4) as ex:
+        with ThreadPoolExecutor(2) as ex:
             got = dict(ex.map(lambda c: kr_one(c, now.date()), kr))
         ok = {k: v for k, v in got.items() if v is not None}
         out['kr'] = ok if len(ok) >= len(kr) * 0.5 else (out['kr'] or ok)
         if len(ok) < len(kr) * 0.9:
             out['err'].append('국장 %d/%d만 받음' % (len(ok), len(kr)))
+    if FAIL:
+        out['err'].append('받다 실패한 요청: ' + ', '.join('%s %d' % (k, v) for k, v in sorted(FAIL.items(), key=lambda z: -z[1])))
     out['counts'] = {'us': len(out['us']), 'kr': len(out['kr']), 'kr_with_reports': sum(1 for v in out['kr'].values() if v.get('n'))}
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, 'w', encoding='utf-8') as f:
