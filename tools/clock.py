@@ -47,10 +47,11 @@ JOBS = {
     'analyst':   ('애널 추천', 'analyst.yml', [(ALL, '07:00')], 20, False),
     'mcap':      ('시총순', 'mcap.yml', [(ALL, '07:20'), (WD, '16:40')], 15, False),
     'macro':     ('거시', 'macro.yml', [(ALL, '07:20'), (ALL, '23:10')], 15, False),
+    'revisions': ('실적 추정', 'revisions.yml', [(ALL, '06:50'), (ALL, '18:10')], 25, False),   # 2026-12-09 — 07:30 판단 전·국내 리포트 뒤
     'top20':     ('TOP 20 가격', 'top20.yml', [(WD, '16:40')], 15, True),
     'f13':       ('13F', 'f13.yml', [(ALL, '03:00')], 15, False),
 }
-ORDER = ['scan', 'materials', 'analyst', 'mcap', 'macro', 'top20', 'f13', 'judge']
+ORDER = ['scan', 'materials', 'analyst', 'mcap', 'macro', 'revisions', 'top20', 'f13', 'judge']
 BUSY = ('queued', 'in_progress', 'waiting', 'requested', 'pending')
 HDR_DAUM = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36',
             'Referer': 'https://finance.daum.net/'}
@@ -132,6 +133,10 @@ def content(key, S, src, now):
     if key == 'macro':
         d = J('cache/macro.json'); t = W.parse(d.get('collected_at'))
         bad = '못 받은 항목 %d개' % len(d.get('err')) if d.get('err') else None
+        return bool(t and S and t >= S - FRESH), hm(t) + (' · ' + bad if bad else ''), None, None
+    if key == 'revisions':
+        d = J('cache/revisions.json'); t = W.parse(d.get('collected_at'))
+        bad = '; '.join(d.get('err')) if d.get('err') else None
         return bool(t and S and t >= S - FRESH), hm(t) + (' · ' + bad if bad else ''), None, None
     if key == 'top20':
         mt = J('top20/top20.json').get('meta') or {}

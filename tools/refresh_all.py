@@ -18,7 +18,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import watchdog as W                                   # gh·running_lock·parse·KST를 같이 쓴다
 
-FLOWS = ['update.yml', 'mcap.yml', 'analyst.yml', 'macro.yml', 'materials.yml', 'top20.yml', 'f13.yml']
+FLOWS = ['update.yml', 'mcap.yml', 'analyst.yml', 'macro.yml', 'revisions.yml', 'materials.yml', 'top20.yml', 'f13.yml']
 KST = W.KST
 
 

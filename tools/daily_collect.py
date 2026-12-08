@@ -11,6 +11,7 @@
     8단계 점검(top20/tools/build.py --check)이 picks.json의 ref가 오늘 가격인지 견준다. 어제 TOP 20의 숫자는 찍지 않는다 — 판단은 매일 처음부터
   - 깔때기 재료(2026-11-03): 재료가 오래됐으면 여기서 새로 받고(업종 추세·공시 사건은 매번, 미장 재무는 20시간 넘으면),
     거르기(tools/funnel_screen.py)를 돌려 업종 점수·후보 표·공시 사건·기업 노트 현황을 붙인다
+  - 실적 추정치·목표가 변화(2026-12-09): cache/revisions.json(tools/revisions_fetch.py) — 시장 전체 전망 흐름, 지금 TOP 20·추천의 전망, 후보 표의 '애널' 칸
   - 지표 판(점수판, 2026-11-26): 주요 지수 8개(S&P 500·나스닥·필라델피아 반도체·코스피·코스닥·니케이·대만 가권·중국 상해, 2026-11-27)와
     공포·탐욕·VIX·미국 2년·10년·연준·한은 기준금리·원/달러·달러 인덱스·WTI를 코드가 모아
     /tmp/kf_dash.json에 쓴다 → top20/tools/build.py가 top20.json의 meta.dash로 넣고, 사이트가 시황 리포트 맨 위에 보여 준다.
@@ -496,6 +497,106 @@ def px_s(v, mk):
     return '%d' % round(v) if mk == 'kr' else '%.2f' % v
 
 
+# ── 실적 추정치·목표가 변화(2026-12-09) — 애널리스트가 이익 전망·목표가를 올리나 내리나. cache/revisions.json(tools/revisions_fetch.py, 06:50·18:10)
+REV = None
+
+
+def rev_load():
+    global REV
+    if REV is None:
+        try:
+            REV = json.load(open(os.path.join(ROOT, 'cache', 'revisions.json'), encoding='utf-8'))
+        except Exception:
+            REV = {}
+    return REV
+
+
+def rev_cell(mk, code, cur=None):
+    """후보 표 한 칸 — 미장: 올해·이번 분기 EPS 컨센서스 1달 변화, 최근 올림·내림 수, 목표가(지금 대비), 매수·보유·매도(3달 전 매수)
+    국장: 최근 30일 같은 증권사 목표가 변화 평균(올림·내림 수), 목표가 중앙값(지금 대비), 마지막 리포트, 매수 의견 수"""
+    v = (rev_load().get(mk) or {}).get(code)
+    if not v:
+        return '자료 없음'
+    up = lambda t: ('(%+.0f%%)' % ((t / cur - 1) * 100)) if (t and cur) else ''
+    if mk == 'us':
+        b = v.get('bhs') or [None] * 3
+        b3 = (v.get('bhs3m') or [None])[0]
+        parts = []
+        if v.get('ey1m') is not None:
+            parts.append('EPS 1달 %+.1f%%(분기 %s)' % (v['ey1m'], ('%+.1f%%' % v['eq1m']) if v.get('eq1m') is not None else '-'))
+        parts.append('올림%d·내림%d' % (v.get('up') or 0, v.get('dn') or 0))
+        if v.get('pt'):
+            parts.append('목표 %s%s' % ('{:,.0f}'.format(v['pt']) if v['pt'] >= 100 else '%.1f' % v['pt'], up(v['pt'])))
+        if b[0] is not None:
+            parts.append('매수%s·보유%s·매도%s%s' % (b[0], b[1], b[2], ('(3달 전 매수%s)' % b3) if b3 is not None else ''))
+        return ' · '.join(parts)
+    if not v.get('n'):
+        return '리포트 없음(한경)'
+    parts = []
+    if v.get('rev30') is not None:
+        parts.append('목표가 30일 %+.1f%%(올림%d·내림%d)' % (v['rev30'], v.get('up30') or 0, v.get('dn30') or 0))
+    else:
+        parts.append('30일 새 리포트 없음')
+    if v.get('t'):
+        parts.append('목표 중앙 {:,.0f}{}'.format(v['t'], up(v['t'])))
+    parts.append('마지막 %s' % (v.get('last') or '-')[5:])
+    b = v.get('bhs') or [0, 0, 0]
+    parts.append('매수%d·보유%d·매도%d' % tuple(b))
+    return ' · '.join(parts)
+
+
+def rev_section(PX, P):
+    """판단 자료 묶음 — 시장 전체의 전망 흐름(넓이), 지금 TOP 20·추천의 전망, 후보 중 크게 오른·내린 곳"""
+    R = rev_load()
+    print('\n## 실적 추정치·목표가 변화 — 애널리스트가 이익 전망·목표가를 올리나 내리나(%s 수집)' % (R.get('collected_at') or '확인 불가'))
+    if not R:
+        print('- 확인 불가(cache/revisions.json 없음)'); return
+    print('출처: ' + (R.get('note') or '') + (' · 문제: ' + ', '.join(R['err']) if R.get('err') else ''))
+    us = R.get('us') or {}
+    e = [v['ey1m'] for v in us.values() if v.get('ey1m') is not None]
+    if e:
+        upn, dnn = sum(x > 0.05 for x in e), sum(x < -0.05 for x in e)
+        med = sorted(e)[len(e) // 2]
+        print('- 미장 %d종목(S&P 500·나스닥 100): 올해 EPS 전망이 1달 새 오른 종목 %d%% · 내린 종목 %d%% · 중앙값 %+.2f%% · 최근 추정치 올림 %d건·내림 %d건' % (
+            len(e), round(upn / len(e) * 100), round(dnn / len(e) * 100), med, sum(v.get('up') or 0 for v in us.values()), sum(v.get('dn') or 0 for v in us.values())))
+    kr = R.get('kr') or {}
+    if kr:
+        print('- 국장 %d종목(코스피 200·코스닥 150): 최근 30일 국내 증권사 목표가 올림 %d건·내림 %d건(같은 증권사 기준, 한경에 올라온 리포트만) · 30일 새 리포트가 있는 종목 %d개' % (
+            len(kr), sum(v.get('up30') or 0 for v in kr.values()), sum(v.get('dn30') or 0 for v in kr.values()), sum(1 for v in kr.values() if v.get('n30'))))
+    cur = lambda mk, c: ((PX.get(mk) or {}).get(c) or {}).get('cur')
+    try:
+        C = json.load(open(os.path.join(ROOT, 'lists', 'candidates.json'), encoding='utf-8'))
+    except Exception:
+        C = {}
+    names = {(mk, r['code']): r.get('name') or r['code'] for mk in ('us', 'kr') for r in C.get(mk) or []}
+    try:
+        NK = json.load(open(os.path.join(ROOT, 'lists', 'names_ko.json'), encoding='utf-8'))
+    except Exception:
+        NK = {}
+    nm = lambda mk, x: x.get('name') or names.get((mk, x['code'])) or (NK.get(x['code']) if isinstance(NK, dict) else None) or ''
+    print('- 지금 TOP 20·추천 종목:')
+    seen = set()
+    for mk in ('kr', 'us'):
+        for t in ('stable', 'aggressive'):
+            for x in (P.get(mk) or {}).get(t) or []:
+                if (mk, x['code']) in seen:
+                    continue
+                seen.add((mk, x['code']))
+                print('  - %s %s %s(%s): %s' % (mk, '안정형' if t == 'stable' else '적극형', nm(mk, x), x['code'], rev_cell(mk, x['code'], cur(mk, x['code']) or x.get('ref'))))
+    uc = [(us[c]['ey1m'], c) for (mk, c) in names if mk == 'us' and (us.get(c) or {}).get('ey1m') is not None and abs(us[c]['ey1m']) <= 60]
+    if uc:
+        uc.sort()
+        f = lambda L: ', '.join('%s(%s) %+.1f%%' % (names[('us', c)], c, x) for x, c in L)
+        print('- 미장 후보 중 올해 EPS 전망 1달 변화 — 가장 많이 오른 8: ' + f(uc[::-1][:8]))
+        print('  가장 많이 내린 8: ' + f(uc[:8]) + ' (기준 EPS가 0 가까워 ±60% 넘게 튄 종목은 뺌)')
+    kc = [(kr[c]['rev30'], c) for (mk, c) in names if mk == 'kr' and (kr.get(c) or {}).get('rev30') is not None]
+    if kc:
+        kc.sort()
+        f = lambda L: ', '.join('%s(%s) %+.1f%%' % (names[('kr', c)], c, x) for x, c in L)
+        print('- 국장 후보 중 최근 30일 목표가 변화(같은 증권사 기준) — 올린 곳: ' + (f([z for z in kc[::-1] if z[0] > 0][:8]) or '없음'))
+        print('  내린 곳: ' + (f([z for z in kc if z[0] < 0][:8]) or '없음') + ' (±40% 넘는 변화는 액면 변경·감자일 수 있으니 확인)')
+
+
 def print_funnel(PX=None):
     PX = PX or {}
     C = {}
@@ -515,9 +616,9 @@ def print_funnel(PX=None):
           ' · 뽑힌 갈래=후보 표에 들어온 갈래(바닥 반등·모멘텀·실적·업황·방어·시총 상위·꼭 볼 것) — 예측이 아니라 재료 · 노트=기업 노트 마지막 업데이트')
     for mk in ('us', 'kr'):
         if mk == 'us':
-            print('시장|코드|이름|업종(점수)|뽑힌 갈래|지금|1일%|5일%|1개월%|3개월%|일주일 움직임±%|20일선%|거래량 배수|고점 대비%|매출 성장%|최근 분기 성장%|영업이익률%|PER|애널|13F|사건|노트')
+            print('시장|코드|이름|업종(점수)|뽑힌 갈래|지금|1일%|5일%|1개월%|3개월%|일주일 움직임±%|20일선%|거래량 배수|고점 대비%|매출 성장%|최근 분기 성장%|영업이익률%|PER|애널|13F|사건|노트|애널 추정·목표가')
         else:
-            print('시장|코드|이름|업종(점수)|뽑힌 갈래|지금|1일%|5일%|1개월%|6개월%|일주일 움직임±%|20일선%|거래량 배수|고점 대비%|외국인(열흘 매수일 · 지분율% 60일→20일→지금)|기관|매출 성장%|영업이익률%(업종)|PER|사건|노트')
+            print('시장|코드|이름|업종(점수)|뽑힌 갈래|지금|1일%|5일%|1개월%|6개월%|일주일 움직임±%|20일선%|거래량 배수|고점 대비%|외국인(열흘 매수일 · 지분율% 60일→20일→지금)|기관|매출 성장%|영업이익률%(업종)|PER|사건|노트|애널 목표가(국내 증권사)')
         for r in (C.get(mk) or []):
             f = r.get('facts') or {}; h = (PX.get(mk) or {}).get(r['code']) or {}
             why = '·'.join(w.replace(' 점수 상위', '').replace('(사건·애널·13F·동시 수급)', '') for w in r.get('why_pick') or [])
@@ -526,20 +627,20 @@ def print_funnel(PX=None):
             px = '%s|%s|%s|%s' % (px_s(h.get('cur'), mk), fmt(h.get('d1'), pct=True), fmt(h.get('d5'), pct=True), fmt(h.get('r1m'), pct=True))
             mv = '%s|%s|%s' % (fmt(h.get('mv')), fmt(h.get('ma20'), pct=True), fmt(h.get('vr')))
             if r.get('no_numbers'):
-                print('%s|%s|%s|%s|%s|%s|-|%s|-|숫자 없음(적자이거나 목록 밖) — 번들로 볼 것|%s|%s' % (mk, r['code'], r.get('name') or '', sec, why, px, mv, ev, note_info(mk, r['code']))); continue
+                print('%s|%s|%s|%s|%s|%s|-|%s|-|숫자 없음(적자이거나 목록 밖) — 번들로 볼 것|%s|%s|%s' % (mk, r['code'], r.get('name') or '', sec, why, px, mv, ev, note_info(mk, r['code']), rev_cell(mk, r['code'], h.get('cur')))); continue
             if mk == 'us':
-                print('us|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s' % (
+                print('us|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s' % (
                     r['code'], r.get('name'), sec, why, px,
                     fmt(f.get('r3m'), pct=True), mv, fmt(f.get('hi52')),
                     fmt(f.get('rev_g')), fmt(f.get('rev_q_yoy')), fmt(f.get('op_margin')), fmt(f.get('per')),
-                    r.get('analysts') or 0, ','.join(r.get('f13') or []) or '-', ev, note_info(mk, r['code'])))
+                    r.get('analysts') or 0, ','.join(r.get('f13') or []) or '-', ev, note_info(mk, r['code']), rev_cell(mk, r['code'], h.get('cur'))))
             else:
-                print('kr|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s(%s)|%s|%s|%s' % (
+                print('kr|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s(%s)|%s|%s|%s|%s' % (
                     r['code'], r.get('name'), sec, why, px,
                     fmt(f.get('r6'), pct=True), mv, fmt(f.get('dd_close')),
                     '%s · %s' % (f.get('f_buydays') or '-', '→'.join('%.1f' % v for v in PX['fo'][r['code']]) if r['code'] in (PX.get('fo') or {}) else '지분율 확인 불가'),
                     f.get('p_buydays') or '-',
-                    fmt(f.get('sales_growth')), fmt(f.get('opm_recent')), fmt(f.get('sector_opm')), fmt(f.get('per')), ev, note_info(mk, r['code'])))
+                    fmt(f.get('sales_growth')), fmt(f.get('opm_recent')), fmt(f.get('sector_opm')), fmt(f.get('per')), ev, note_info(mk, r['code']), rev_cell(mk, r['code'], h.get('cur'))))
     if PX.get('miss'):
         print('가격을 받지 못한 종목(오늘 숫자를 잡을 수 없으니 넣지 않는다): ' + ', '.join(PX['miss']))
     try:
@@ -648,6 +749,7 @@ def main():
     print('\n## 지난 판단 요지')
     print('국장:', P['meta'].get('view_kr', '')); print('미장:', P['meta'].get('view_us', ''))
     print('지난 변경:', ' / '.join(P['meta'].get('changes') or []) or '없음')
+    rev_section(PX, P)
     print_funnel(PX)
 
 
