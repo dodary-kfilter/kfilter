@@ -26,7 +26,7 @@ from concurrent.futures import TimeoutError as FutTimeout
 import urllib.request
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 KST = timezone(timedelta(hours=9))
 NOW = datetime.now(KST)
@@ -248,6 +248,73 @@ def market_all():
 
 
 # ───────────────────────────── 수급파일이 없을 때 직접 계산
+def weekly_block(rows, rnd):
+    """주봉(2026-12-10 철칙: 차트를 볼 때 주봉도 꼭 본다) — 일봉(최신순)을 월~금 한 봉으로 묶어
+    이번 주 등락·봉 모양·연속 주·10/20/40주선 이격·10주선 방향(4주 전 대비)·배열·주봉 RSI(14)·52주 고점 대비"""
+    W = []
+    for r in reversed(rows):
+        c = r.get('tradePrice')
+        if not c or not r.get('date'):
+            continue
+        try:
+            k = date.fromisoformat(r['date'][:10]).isocalendar()[:2]
+        except ValueError:
+            continue
+        o, h, l = r.get('openingPrice') or c, r.get('highPrice') or c, r.get('lowPrice') or c
+        if not W or W[-1]['k'] != k:
+            W.append({'k': k, 'o': o, 'h': h, 'l': l, 'c': c})
+        else:
+            w = W[-1]; w['h'] = max(w['h'], h); w['l'] = min(w['l'], l); w['c'] = c
+    if len(W) < 12:
+        return None
+    C = [w['c'] for w in W]
+    cur, last = C[-1], W[-1]
+    ma = lambda n, end=0: sum(C[len(C) - n - end:len(C) - end]) / n
+    out = {'이번주%': round((cur / C[-2] - 1) * 100, 1)}
+    shape = '양봉' if last['c'] >= last['o'] else '음봉'
+    rng = last['h'] - last['l']
+    if rng > 0:
+        if (last['h'] - max(last['o'], last['c'])) / rng >= 0.5:
+            shape += '·긴 위꼬리'
+        elif (min(last['o'], last['c']) - last['l']) / rng >= 0.5:
+            shape += '·긴 아래꼬리'
+    out['봉'] = shape + ('(진행 중)' if last['k'] == date.today().isocalendar()[:2] else '')
+    st, i = 0, len(C) - 1
+    sgn = 1 if C[-1] > C[-2] else (-1 if C[-1] < C[-2] else 0)
+    while sgn and i > 0 and (C[i] - C[i - 1]) * sgn > 0:
+        st += sgn; i -= 1
+    out['연속'] = ('%d주 오름' % st) if st > 1 else (('%d주 내림' % -st) if st < -1 else '없음')
+    for n in (10, 20, 40):
+        if len(C) >= n:
+            out['%d주선_이격%%' % n] = [rnd(ma(n)), round((cur / ma(n) - 1) * 100, 1)]
+    if len(C) >= 14:
+        a, b = ma(10), ma(10, 4)
+        out['10주선방향'] = '오름' if a > b * 1.005 else ('내림' if a < b * 0.995 else '평평')
+    if len(C) >= 40:
+        m10, m20, m40 = ma(10), ma(20), ma(40)
+        out['배열'] = '정배열' if m10 > m20 > m40 else ('역배열' if m10 < m20 < m40 else '엇갈림')
+    if len(C) >= 15:
+        ch = [C[j] - C[j - 1] for j in range(1, len(C))]
+        g = sum(max(x, 0) for x in ch[:14]) / 14; L_ = sum(max(-x, 0) for x in ch[:14]) / 14
+        for x in ch[14:]:
+            g = (g * 13 + max(x, 0)) / 14; L_ = (L_ * 13 + max(-x, 0)) / 14
+        out['주봉RSI14'] = round(100 - 100 / (1 + g / L_)) if L_ > 0 else 100
+    out['52주고점대비%'] = round((cur / max(w['h'] for w in W[-52:]) - 1) * 100, 1)
+    return out
+
+
+
+def wk_line(wk):
+    """주봉 한 줄(자료 카드용)"""
+    if not wk:
+        return '확인 불가'
+    g = lambda k: (wk.get(k) or [None, None])[1]
+    f = lambda v: '-' if v is None else '%+.1f%%' % v
+    return '이번 주 %s %s · 연속 %s · 10주선 %s(%s) · 20주선 %s · 40주선 %s · %s · 주봉 RSI %s · 52주 고점 %s' % (
+        f(wk.get('이번주%')), wk.get('봉') or '-', wk.get('연속') or '-', f(g('10주선_이격%')), wk.get('10주선방향') or '-',
+        f(g('20주선_이격%')), f(g('40주선_이격%')), wk.get('배열') or '-', wk.get('주봉RSI14', '-'), f(wk.get('52주고점대비%')))
+
+
 def price_block(d, nd=0):
     rnd = (lambda v: round(v, nd)) if nd else round            # 미국 주가는 소수점이 있다
     rows = [r for r in ((d or {}).get('data') or []) if r.get('accTradeVolume')]  # 장전 더미행(거래량 0) 제거
@@ -281,6 +348,12 @@ def price_block(d, nd=0):
             top = sorted(range(10), key=lambda i: -vol[i])[:4]
             out['매물대120일_하단·상단·비중%'] = [[rnd(lo2 + i * w), rnd(lo2 + (i + 1) * w),
                                            round(vol[i] * 100 / tot)] for i in sorted(top)]
+    try:
+        wk = weekly_block(rows, rnd)
+        if wk:
+            out['주봉'] = wk                                        # 철칙(2026-12-10): 차트는 주봉도 꼭 본다
+    except Exception:
+        pass
     return out
 
 
@@ -656,18 +729,25 @@ def kr_bundle(code, deep, brief=False, news=True):   # brief=자료 카드, news
     f = ff.result()
     ctx['file'] = f
     if f:
+        fdw = EX.submit(days_kr, code)                          # 주봉(철칙 2026-12-10) — 수급 파일엔 주봉을 줄여 넣어서 다음 일봉으로 따로 계산
         out.append('#수급파일 kfilter report-data · 갱신 %s · 스캔 시점 값(실시간 아님)' % f.get('updated'))
         if deep:
             out.append(FILE_MAP)
         fj = J(slim_file(f, name, deep))
         ctx['file_chars'] = len(fj)
         out.append(fj)
+        try:
+            ctx['wk'] = weekly_block(((fdw.result() or {}).get('data') or []), round)
+        except Exception:
+            ctx['wk'] = None
+        out.append('#주봉 ' + (J(ctx['wk']) if ctx['wk'] else '확인 불가'))
     else:
         fd = EX.submit(days_kr, code)
         fi = EX.submit(daum, '/api/investor/days?symbolCode=A%s&perPage=60&page=1' % code)
         fn = fn_all or (None if is_etp else EX.submit(daum, '/api/quote/A%s/financials' % code, quiet=True))
         out.append('#수급파일 없음 — 아래 셋은 다음에서 직접 계산했다')
         ctx['pb'], ctx['sb'], ctx['fin'] = price_block(fd.result()), supply_block(fi.result()), (fn.result() if fn else None)
+        ctx['wk'] = (ctx['pb'] or {}).get('주봉')
         out.append('#가격 ' + J(ctx['pb']))
         out.append('#수급 ' + J(ctx['sb']))
         if ctx['fin']:
@@ -750,7 +830,9 @@ def ychart(sym, rng='2y'):
         if c is None:
             continue
         rows.append({'date': datetime.fromtimestamp(t, timezone.utc).strftime('%Y-%m-%d'),
-                     'tradePrice': round(c, 4), 'accTradeVolume': q['volume'][i] or 0})
+                     'tradePrice': round(c, 4), 'accTradeVolume': q['volume'][i] or 0,
+                     'openingPrice': (q.get('open') or [None] * (i + 1))[i], 'highPrice': (q.get('high') or [None] * (i + 1))[i],
+                     'lowPrice': (q.get('low') or [None] * (i + 1))[i]})
     rows.reverse()
     return rows, (r.get('events') or {})
 
@@ -1291,6 +1373,7 @@ def digest_kr(x, mk):
     if price and hi and lo and hi > lo:
         parts.append('52주 최고·최저 사이 %d%% 지점' % round((price - lo) / (hi - lo) * 100))
     L.append('가격 위치: ' + (' · '.join(parts) if parts else '확인 불가'))
+    L.append('주봉: ' + wk_line(x.get('wk')))                    # 철칙(2026-12-10): 차트는 주봉도 꼭 본다
     # 거래량
     vsx = (f or {}).get('volume_stats') or {}
     if vsx.get('ratio_20_60') is not None:
@@ -1595,6 +1678,7 @@ def digest_card(x, mk, light=False):
     out.append(('시장 대비: 20일 지수 %s · 종목 %s' % (i20.group(2), i20.group(3))
                 + (' · 지수 대비 초과 1개월 %s · 6개월 %s' % (ex.group(1), ex.group(2)) if ex else '')) if i20 else '시장 대비: 확인 불가')
     out.append(src.get('가격 위치') or '가격 위치: 확인 불가')
+    out.append(src.get('주봉') or '주봉: 확인 불가')            # 철칙(2026-12-10): 차트는 주봉도 꼭 본다
     if src.get('거래량'):
         out.append(src['거래량'])
     sup = src.get('수급', '')
