@@ -99,6 +99,7 @@ def news(q, en=False):
 
 # ── 주봉(2026-12-10 철칙: 차트를 볼 때 주봉도 꼭 본다) ─────────────────────────────
 # 일봉(야후 1년)을 주(월~금)로 묶어 주봉을 만든다: 이번 주 등락·봉 모양·연속 주·10/20/40주선 이격·10주선 방향·배열·주봉 RSI(14)·52주 고점 대비
+# 지수·자산 차트 표(장중·일·주·월·연)
 WEEKLY_IDX = [('^KS11', '코스피'), ('^KQ11', '코스닥'), ('^GSPC', 'S&P 500'), ('^IXIC', '나스닥'), ('^SOX', '필라델피아 반도체'),
               ('^RUT', '러셀 2000'), ('^N225', '닛케이 225'), ('^TWII', '대만 가권'), ('KRW=X', '원/달러'), ('^TNX', '미국 10년 금리'),
               ('TLT', '미국 장기 국채(TLT)'), ('GC=F', '금'), ('BTC-USD', '비트코인')]
@@ -135,13 +136,7 @@ def weekly_feats(rows, today=None):
     if len(C) >= 40:
         m10, m20, m40 = ma(10), ma(20), ma(40)
         al = '정배열' if m10 > m20 > m40 else ('역배열' if m10 < m20 < m40 else '엇갈림')
-    rsi = None
-    if len(C) >= 15:
-        ch = [C[j] - C[j - 1] for j in range(1, len(C))]
-        g = sum(max(x, 0) for x in ch[:14]) / 14; L_ = sum(max(-x, 0) for x in ch[:14]) / 14
-        for x in ch[14:]:
-            g = (g * 13 + max(x, 0)) / 14; L_ = (L_ * 13 + max(-x, 0)) / 14
-        rsi = round(100 - 100 / (1 + g / L_), 0) if L_ > 0 else 100.0
+    rsi = _rsi14(C)
     rng = last['h'] - last['l']
     shape = '양봉' if last['c'] >= last['o'] else '음봉'
     if rng > 0:
@@ -166,6 +161,200 @@ def wk_text(w):
         w['align'] or '-', '-' if w['rsi'] is None else '%.0f' % w['rsi'], f(w['hi52']))
 
 
+def _rsi14(C):
+    if len(C) < 15:
+        return None
+    ch = [C[j] - C[j - 1] for j in range(1, len(C))]
+    g = sum(max(x, 0) for x in ch[:14]) / 14; L_ = sum(max(-x, 0) for x in ch[:14]) / 14
+    for x in ch[14:]:
+        g = (g * 13 + max(x, 0)) / 14; L_ = (L_ * 13 + max(-x, 0)) / 14
+    return round(100 - 100 / (1 + g / L_)) if L_ > 0 else 100
+
+
+def _gap(C, n):
+    return round((C[-1] / (sum(C[-n:]) / n) - 1) * 100, 1) if len(C) >= n else None
+
+
+def _shape(b):
+    rng = b['h'] - b['l']
+    sh = '양봉' if b['c'] >= b['o'] else '음봉'
+    if rng > 0:
+        if (b['h'] - max(b['o'], b['c'])) / rng >= 0.5:
+            sh += '·긴 위꼬리'
+        elif (min(b['o'], b['c']) - b['l']) / rng >= 0.5:
+            sh += '·긴 아래꼬리'
+    return sh
+
+
+def _streak(C):
+    st, i = 0, len(C) - 1
+    sgn = 1 if C[-1] > C[-2] else (-1 if C[-1] < C[-2] else 0)
+    while sgn and i > 0 and (C[i] - C[i - 1]) * sgn > 0:
+        st += sgn; i -= 1
+    return st
+
+
+def daily_feats(rows):
+    """일봉 — 5·20·60·120일선 이격, 배열(5>20>60>120), 20일선 방향(5거래일 전 대비), 일봉 RSI(14)"""
+    C = [r['c'] for r in rows if r.get('c')]
+    if len(C) < 25:
+        return None
+    ma = lambda n, end=0: sum(C[len(C) - n - end:len(C) - end]) / n
+    al = None
+    if len(C) >= 120:
+        a = [ma(n) for n in (5, 20, 60, 120)]
+        al = '정배열' if a[0] > a[1] > a[2] > a[3] else ('역배열' if a[0] < a[1] < a[2] < a[3] else '엇갈림')
+    d20 = None
+    if len(C) >= 25:
+        x, y = ma(20), ma(20, 5)
+        d20 = '오름' if x > y * 1.003 else ('내림' if x < y * 0.997 else '평평')
+    return {'g5': _gap(C, 5), 'g20': _gap(C, 20), 'g60': _gap(C, 60), 'g120': _gap(C, 120), 'align': al, 'd20': d20, 'rsi': _rsi14(C)}
+
+
+def monthly_feats(rows, today=None):
+    """월봉(야후 월봉 전체) — 이번 달 등락·봉 모양·연속 달·12·24·60개월선 이격·12개월선 방향(3달 전 대비)·배열·월봉 RSI·5년 고점·역대 고점 대비"""
+    M = [r for r in rows if r.get('c')]
+    if len(M) < 13:
+        return None
+    C = [r['c'] for r in M]
+    today = today or dt.datetime.now(KST).date()
+    last = {'o': M[-1].get('o') or C[-1], 'h': M[-1].get('h') or C[-1], 'l': M[-1].get('l') or C[-1], 'c': C[-1]}
+    ma = lambda n, end=0: sum(C[len(C) - n - end:len(C) - end]) / n
+    d12 = None
+    if len(C) >= 15:
+        x, y = ma(12), ma(12, 3)
+        d12 = '오름' if x > y * 1.005 else ('내림' if x < y * 0.995 else '평평')
+    al = None
+    if len(C) >= 60:
+        a = [ma(n) for n in (12, 24, 60)]
+        al = '정배열' if a[0] > a[1] > a[2] else ('역배열' if a[0] < a[1] < a[2] else '엇갈림')
+    H = [r.get('h') or r['c'] for r in M]
+    return {'mo': round((C[-1] / C[-2] - 1) * 100, 1), 'shape': _shape(last), 'live': M[-1]['d'][:7] == today.isoformat()[:7],
+            'streak': _streak(C), 'g12': _gap(C, 12), 'g24': _gap(C, 24), 'g60': _gap(C, 60), 'd12': d12, 'align': al, 'rsi': _rsi14(C),
+            'hi5y': round((C[-1] / max(H[-60:]) - 1) * 100, 1), 'ath': round((C[-1] / max(H) - 1) * 100, 1), 'since': M[0]['d'][:4]}
+
+
+def yearly_feats(rows, today=None):
+    """연봉(월봉을 해마다 묶음) — 올해 등락(진행 중)·지난 5년 해마다 등락·연속 해·5년·10년 수익률"""
+    Y = []
+    for r in rows:
+        if not r.get('c'):
+            continue
+        y = r['d'][:4]
+        if not Y or Y[-1]['y'] != y:
+            Y.append({'y': y, 'c': r['c']})
+        else:
+            Y[-1]['c'] = r['c']
+    if len(Y) < 3:
+        return None
+    C = [b['c'] for b in Y]
+    today = today or dt.datetime.now(KST).date()
+    past = [(Y[i]['y'], round((C[i] / C[i - 1] - 1) * 100, 1)) for i in range(max(1, len(Y) - 6), len(Y) - 1)]
+    return {'ytd': round((C[-1] / C[-2] - 1) * 100, 1), 'live': Y[-1]['y'] == str(today.year), 'past': past[-5:], 'streak': _streak(C),
+            'r5': round((C[-1] / C[-6] - 1) * 100, 1) if len(C) >= 6 else None, 'r10': round((C[-1] / C[-11] - 1) * 100, 1) if len(C) >= 11 else None}
+
+
+def intraday_feats(r):
+    """장중(야후 5분봉, 가장 최근 거래일) — 시가 갭·지금·고가·저가(전날 종가 대비), 하루 범위 안 위치, 시가 대비, 마지막 1시간, VWAP 대비, 모양"""
+    try:
+        m = r.get('meta') or {}
+        rows = yahoo_rows(r)
+        if not rows:
+            return None
+        day = rows[-1]['d']
+        B = [x for x in rows if x['d'] == day]
+        prev = m.get('chartPreviousClose') or m.get('previousClose')
+        if not B or not prev:
+            return None
+        q = r['indicators']['quote'][0]
+        o = B[0].get('o') or B[0]['c']; hi = max(x.get('h') or x['c'] for x in B); lo = min(x.get('l') or x['c'] for x in B)
+        last = m.get('regularMarketPrice') or B[-1]['c']
+        hi, lo = max(hi, last), min(lo, last)
+        pc = lambda v: round((v / prev - 1) * 100, 2)
+        vw = None
+        vols = [(x['c'], v) for x, v in zip([x for x in rows], (q.get('volume') or [])[-len(rows):]) if x['d'] == day and v]
+        if vols and sum(v for _, v in vols) > 0:
+            vw = round((last / (sum(c * v for c, v in vols) / sum(v for _, v in vols)) - 1) * 100, 2)
+        gap, fo = pc(o), round((last / o - 1) * 100, 2)
+        pos = round((last - lo) / (hi - lo) * 100) if hi > lo else 50
+        hour = round((last / B[-13]['c'] - 1) * 100, 2) if len(B) > 13 else None
+        reg = (m.get('currentTradingPeriod') or {}).get('regular') or {}
+        start, end = reg.get('start'), reg.get('end')
+        lastts = (r.get('timestamp') or [0])[-1]
+        shape = ('갭 상승 뒤 밀림' if gap >= 0.5 and fo <= -0.5 else '갭 하락 뒤 회복' if gap <= -0.5 and fo >= 0.5 else
+                 '갭 상승 뒤 더 오름' if gap >= 0.5 and fo >= 0.5 else '갭 하락 뒤 더 내림' if gap <= -0.5 and fo <= -0.5 else
+                 '시가 근처에서 오름' if fo >= 0.5 else '시가 근처에서 내림' if fo <= -0.5 else '시가 근처 횡보')
+        return {'day': day, 'live': bool(start and end and start <= time.time() < end and lastts >= start), 'gap': gap, 'now': pc(last), 'hi': pc(hi), 'lo': pc(lo),
+                'pos': pos, 'fo': fo, 'hour': hour, 'vwap': vw, 'shape': shape}
+    except Exception:
+        return None
+
+
+def _f(v, p=1):
+    return '-' if v is None else ('%+.' + str(p) + 'f%%') % v
+
+
+def _st(n, unit):
+    return ('%d%s 연속 오름' % (n, unit)) if n > 1 else (('%d%s 연속 내림' % (-n, unit)) if n < -1 else '연속 없음')
+
+
+def d_text(d):
+    if not d:
+        return '확인 불가'
+    return '5일선 %s · 20일선 %s(%s) · 60일선 %s · 120일선 %s · %s · RSI %s' % (
+        _f(d['g5']), _f(d['g20']), d['d20'] or '-', _f(d['g60']), _f(d['g120']), d['align'] or '-', d['rsi'] if d['rsi'] is not None else '-')
+
+
+def m_text(m):
+    if not m:
+        return '확인 불가'
+    return '이번 달 %s %s%s · %s · 12개월선 %s(%s) · 24개월선 %s · 60개월선 %s · %s · RSI %s · 5년 고점 %s · 역대 고점 %s(%s년~)' % (
+        _f(m['mo']), m['shape'], '(진행 중)' if m['live'] else '', _st(m['streak'], '달'), _f(m['g12']), m['d12'] or '-', _f(m['g24']),
+        _f(m['g60']), m['align'] or '-', m['rsi'] if m['rsi'] is not None else '-', _f(m['hi5y']), _f(m['ath']), m['since'])
+
+
+def y_text(y):
+    if not y:
+        return '확인 불가'
+    return '올해 %s%s · 지난 해들 %s · %s · 5년 %s · 10년 %s' % (
+        _f(y['ytd']), '(진행 중)' if y['live'] else '', ' / '.join('%s %s' % (a, _f(b)) for a, b in y['past']) or '-',
+        _st(y['streak'], '년'), _f(y['r5']), _f(y['r10']))
+
+
+def i_text(i):
+    if not i:
+        return '확인 불가'
+    return '%s%s: 시가 갭 %s → %s %s · 고가 %s·저가 %s(전날 종가 대비) · 하루 범위의 %d%% 지점 · 시가 대비 %s · 마지막 1시간 %s%s · %s' % (
+        i['day'][5:], ' 진행 중' if i['live'] else ' 마감', _f(i['gap'], 2), '지금' if i['live'] else '종가', _f(i['now'], 2), _f(i['hi'], 2), _f(i['lo'], 2), i['pos'],
+        _f(i['fo'], 2), _f(i['hour'], 2), (' · VWAP 대비 %s' % _f(i['vwap'], 2)) if i.get('vwap') is not None else '', i['shape'])
+
+
+def ychart_get(sym, interval, rng):
+    t = get('https://query1.finance.yahoo.com/v8/finance/chart/%s?range=%s&interval=%s' % (urllib.parse.quote(sym), rng, interval))
+    try:
+        return json.loads(t)['chart']['result'][0]
+    except Exception:
+        return None
+
+
+def chart_all(sym, intraday=True):
+    """한 종목·지수의 장중·일·주·월·연 — 야후 세 번(5분봉 하루, 일봉 1년, 월봉 전체)"""
+    d1 = ychart_get(sym, '1d', '1y'); mo = ychart_get(sym, '1mo', 'max'); i5 = ychart_get(sym, '5m', '1d') if intraday else None
+    out = {}
+    try:
+        rows = yahoo_rows(d1) if d1 else []
+        out['d'], out['w'] = daily_feats(rows), weekly_feats(rows)
+    except Exception:
+        pass
+    try:
+        rows = yahoo_rows(mo) if mo else []
+        out['m'], out['y'] = monthly_feats(rows), yearly_feats(rows)
+    except Exception:
+        pass
+    out['i'] = intraday_feats(i5) if i5 else None
+    return out
+
+
 def yahoo_rows(r):
     """야후 차트 결과 → 오래된 것부터 [{'d','o','h','l','c'}] — 날짜는 그 거래소 현지 날짜"""
     q = r['indicators']['quote'][0]; off = int((r.get('meta') or {}).get('gmtoffset') or 0)
@@ -178,24 +367,70 @@ def yahoo_rows(r):
     return out
 
 
-def weekly_section():
-    """지수·자산 주봉 표 — 일봉만 보고 판단하지 않게(철칙)"""
-    def one(x):
-        sym, name = x
-        t = get('https://query1.finance.yahoo.com/v8/finance/chart/%s?range=1y&interval=1d' % urllib.parse.quote(sym))
-        try:
-            r = json.loads(t)['chart']['result'][0]
-            return name, weekly_feats(yahoo_rows(r))
-        except Exception:
-            return name, None
-    with ThreadPoolExecutor(6) as ex:
-        got = list(ex.map(one, WEEKLY_IDX))
-    print('\n## 주봉 — 지수·자산 (철칙: 차트는 주봉도 본다 — 일봉만 보고 판단하지 않는다)')
-    print('주봉은 월~금을 한 봉으로 묶은 것. 이격은 지금 값이 그 주선(최근 N주 종가 평균)보다 몇 % 위·아래인지, 10주선 방향은 4주 전 10주선과 견준 것, '
-          '배열은 10>20>40주선이면 정배열, RSI는 주봉 14주. 금리(미국 10년)는 값 자체의 등락이다')
-    for name, w in got:
-        print('- %s: %s' % (name, wk_text(w)))
+def chart_cell(h):
+    """후보 표 한 칸 — 일·주·월·연봉 요약"""
+    d, w, m, y = h.get('dly'), h.get('w'), h.get('m'), h.get('y')
+    parts = []
+    parts.append('일: ' + ('20일선 %s·60일선 %s·120일선 %s·%s·RSI %s' % (_f(d['g20']), _f(d['g60']), _f(d['g120']), d['align'] or '-', d['rsi']) if d else '확인 불가'))
+    parts.append('주: ' + ('이번 주 %s %s·%s·10주선 %s(%s)·20주선 %s·40주선 %s·%s·RSI %s' % (
+        _f(w['wk']), w['shape'], _st(w['streak'], '주'), _f(w['g10']), w['d10'] or '-', _f(w['g20']), _f(w['g40']), w['align'] or '-', w['rsi']) if w else '확인 불가'))
+    parts.append('월: ' + ('이번 달 %s·12개월선 %s(%s)·24개월선 %s·60개월선 %s·%s·RSI %s·역대 고점 %s' % (
+        _f(m['mo']), _f(m['g12']), m['d12'] or '-', _f(m['g24']), _f(m['g60']), m['align'] or '-', m['rsi'], _f(m['ath'])) if m else '확인 불가'))
+    parts.append('연: ' + ('올해 %s·5년 %s·10년 %s' % (_f(y['ytd']), _f(y['r5']), _f(y['r10'])) if y else '확인 불가'))
+    return ' | '.join(parts)
 
+
+def weekly_section():
+    """지수·자산 차트 — 장중·일·주·월·연봉을 다 본다(철칙 2026-12-10)"""
+    with ThreadPoolExecutor(6) as ex:
+        got = list(ex.map(lambda x: (x[1], chart_all(x[0])), WEEKLY_IDX))
+    print('\n## 차트 — 지수·자산 (철칙: 장중·일·주·월·연봉을 다 보고 판단한다)')
+    print('장중은 가장 최근 거래일의 5분봉(전날 종가 대비), 일봉 1년, 주봉(월~금 한 봉), 월봉·연봉은 야후에 있는 전체 기간. 이격은 지금 값이 그 선(최근 N개 평균)보다 몇 % 위·아래인지. '
+          '배열: 짧은 선이 긴 선 위에 차례로 있으면 정배열. 금리(미국 10년)는 값 자체의 등락이다')
+    for name, c in got:
+        print('- %s' % name)
+        print('  - 장중 %s' % i_text(c.get('i')))
+        print('  - 일봉: %s' % d_text(c.get('d')))
+        print('  - 주봉: %s' % wk_text(c.get('w')))
+        print('  - 월봉: %s' % m_text(c.get('m')))
+        print('  - 연봉: %s' % y_text(c.get('y')))
+
+
+def intraday_section(P):
+    """지금 TOP 20·추천 종목의 장중 — 판단 시각에 가장 최근 거래일의 하루 흐름"""
+    PXS = []
+    try:
+        fd = json.load(open(os.path.join(ROOT, 'cache', 'fundamentals.json'), encoding='utf-8')).get('data') or {}
+    except Exception:
+        fd = {}
+    try:
+        kosdaq = {y['code'] for y in (json.load(open(os.path.join(ROOT, 'lists', 'mcap.json'), encoding='utf-8')).get('kosdaq') or [])}
+    except Exception:
+        kosdaq = set()
+    seen = set()
+    for mk in ('kr', 'us'):
+        for t in ('stable', 'aggressive'):
+            for x in (P.get(mk) or {}).get(t) or []:
+                if (mk, x['code']) not in seen:
+                    seen.add((mk, x['code'])); PXS.append((mk, x['code']))
+        for x in (P.get('meta') or {}).get('recos') or []:
+            if x.get('mk') == mk and (mk, x['code']) not in seen:
+                seen.add((mk, x['code'])); PXS.append((mk, x['code']))
+    sym = lambda mk, c: (kr_sym(c, fd, {}, kosdaq) if mk == 'kr' else c.replace('.', '-'))
+    with ThreadPoolExecutor(8) as ex:
+        got = list(ex.map(lambda z: (z, intraday_feats(ychart_get(sym(*z), '5m', '1d') or {})), PXS))
+    try:
+        C = json.load(open(os.path.join(ROOT, 'lists', 'candidates.json'), encoding='utf-8'))
+    except Exception:
+        C = {}
+    names = {(m_, r['code']): r.get('name') for m_ in ('us', 'kr') for r in C.get(m_) or []}
+    try:
+        NK = json.load(open(os.path.join(ROOT, 'lists', 'names_ko.json'), encoding='utf-8'))
+    except Exception:
+        NK = {}
+    print('\n## 장중 — 지금 TOP 20·추천 종목 (가장 최근 거래일 5분봉, 전날 종가 대비)')
+    for (mk, c), i in got:
+        print('- %s %s(%s): %s' % (mk, names.get((mk, c)) or (NK.get(c) if isinstance(NK, dict) else '') or '', c, i_text(i)))
 
 def hist(sym):
     """야후 1년 일봉 한 번 → 지금 가격·1일·5일·1개월(21거래일) 등락·평소 일주일 움직임·20일선 대비·거래량 배수·주봉(w). 못 받으면 None
@@ -221,10 +456,17 @@ def hist(sym):
         vo = [v for v in (q.get('volume') or []) if v]
         vr = round(vo[-1] / (sum(vo[-21:-1]) / 20), 1) if len(vo) >= 21 and sum(vo[-21:-1]) > 0 else None
         try:
-            wk = weekly_feats(yahoo_rows(r))
+            rows = yahoo_rows(r)
+            wk, dly = weekly_feats(rows), daily_feats(rows)
         except Exception:
-            wk = None
-        return {'cur': round(cur, 2), 'd1': ch(1), 'd5': ch(5), 'r1m': ch(21), 'mv': mv, 'ma20': ma20, 'vr': vr, 'w': wk}
+            wk = dly = None
+        mf = yf = None
+        try:                                                    # 월봉 전체 — 월·연봉(철칙 2026-12-10: 장중·일·주·월·연을 다 본다)
+            mrows = yahoo_rows(ychart_get(sym, '1mo', 'max') or {})
+            mf, yf = monthly_feats(mrows), yearly_feats(mrows)
+        except Exception:
+            pass
+        return {'cur': round(cur, 2), 'd1': ch(1), 'd5': ch(5), 'r1m': ch(21), 'mv': mv, 'ma20': ma20, 'vr': vr, 'w': wk, 'dly': dly, 'm': mf, 'y': yf}
     except Exception:
         return None
 
@@ -720,9 +962,9 @@ def print_funnel(PX=None):
           ' · 뽑힌 갈래=후보 표에 들어온 갈래(바닥 반등·모멘텀·실적·업황·방어·시총 상위·꼭 볼 것) — 예측이 아니라 재료 · 노트=기업 노트 마지막 업데이트')
     for mk in ('us', 'kr'):
         if mk == 'us':
-            print('시장|코드|이름|업종(점수)|뽑힌 갈래|지금|1일%|5일%|1개월%|3개월%|일주일 움직임±%|20일선%|거래량 배수|고점 대비%|매출 성장%|최근 분기 성장%|영업이익률%|PER|애널|13F|사건|노트|애널 추정·목표가|주봉(철칙)')
+            print('시장|코드|이름|업종(점수)|뽑힌 갈래|지금|1일%|5일%|1개월%|3개월%|일주일 움직임±%|20일선%|거래량 배수|고점 대비%|매출 성장%|최근 분기 성장%|영업이익률%|PER|애널|13F|사건|노트|애널 추정·목표가|차트 일·주·월·연(철칙)')
         else:
-            print('시장|코드|이름|업종(점수)|뽑힌 갈래|지금|1일%|5일%|1개월%|6개월%|일주일 움직임±%|20일선%|거래량 배수|고점 대비%|외국인(열흘 매수일 · 지분율% 60일→20일→지금)|기관|매출 성장%|영업이익률%(업종)|PER|사건|노트|애널 목표가(국내 증권사)|주봉(철칙)')
+            print('시장|코드|이름|업종(점수)|뽑힌 갈래|지금|1일%|5일%|1개월%|6개월%|일주일 움직임±%|20일선%|거래량 배수|고점 대비%|외국인(열흘 매수일 · 지분율% 60일→20일→지금)|기관|매출 성장%|영업이익률%(업종)|PER|사건|노트|애널 목표가(국내 증권사)|차트 일·주·월·연(철칙)')
         for r in (C.get(mk) or []):
             f = r.get('facts') or {}; h = (PX.get(mk) or {}).get(r['code']) or {}
             why = '·'.join(w.replace(' 점수 상위', '').replace('(사건·애널·13F·동시 수급)', '') for w in r.get('why_pick') or [])
@@ -731,20 +973,20 @@ def print_funnel(PX=None):
             px = '%s|%s|%s|%s' % (px_s(h.get('cur'), mk), fmt(h.get('d1'), pct=True), fmt(h.get('d5'), pct=True), fmt(h.get('r1m'), pct=True))
             mv = '%s|%s|%s' % (fmt(h.get('mv')), fmt(h.get('ma20'), pct=True), fmt(h.get('vr')))
             if r.get('no_numbers'):
-                print('%s|%s|%s|%s|%s|%s|-|%s|-|숫자 없음(적자이거나 목록 밖) — 번들로 볼 것|%s|%s|%s|%s' % (mk, r['code'], r.get('name') or '', sec, why, px, mv, ev, note_info(mk, r['code']), rev_cell(mk, r['code'], h.get('cur')), wk_text(h.get('w')))); continue
+                print('%s|%s|%s|%s|%s|%s|-|%s|-|숫자 없음(적자이거나 목록 밖) — 번들로 볼 것|%s|%s|%s|%s' % (mk, r['code'], r.get('name') or '', sec, why, px, mv, ev, note_info(mk, r['code']), rev_cell(mk, r['code'], h.get('cur')), chart_cell(h))); continue
             if mk == 'us':
                 print('us|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s' % (
                     r['code'], r.get('name'), sec, why, px,
                     fmt(f.get('r3m'), pct=True), mv, fmt(f.get('hi52')),
                     fmt(f.get('rev_g')), fmt(f.get('rev_q_yoy')), fmt(f.get('op_margin')), fmt(f.get('per')),
-                    r.get('analysts') or 0, ','.join(r.get('f13') or []) or '-', ev, note_info(mk, r['code']), rev_cell(mk, r['code'], h.get('cur')), wk_text(h.get('w'))))
+                    r.get('analysts') or 0, ','.join(r.get('f13') or []) or '-', ev, note_info(mk, r['code']), rev_cell(mk, r['code'], h.get('cur')), chart_cell(h)))
             else:
                 print('kr|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s(%s)|%s|%s|%s|%s|%s' % (
                     r['code'], r.get('name'), sec, why, px,
                     fmt(f.get('r6'), pct=True), mv, fmt(f.get('dd_close')),
                     '%s · %s' % (f.get('f_buydays') or '-', '→'.join('%.1f' % v for v in PX['fo'][r['code']]) if r['code'] in (PX.get('fo') or {}) else '지분율 확인 불가'),
                     f.get('p_buydays') or '-',
-                    fmt(f.get('sales_growth')), fmt(f.get('opm_recent')), fmt(f.get('sector_opm')), fmt(f.get('per')), ev, note_info(mk, r['code']), rev_cell(mk, r['code'], h.get('cur')), wk_text(h.get('w'))))
+                    fmt(f.get('sales_growth')), fmt(f.get('opm_recent')), fmt(f.get('sector_opm')), fmt(f.get('per')), ev, note_info(mk, r['code']), rev_cell(mk, r['code'], h.get('cur')), chart_cell(h)))
     if PX.get('miss'):
         print('가격을 받지 못한 종목(오늘 숫자를 잡을 수 없으니 넣지 않는다): ' + ', '.join(PX['miss']))
     try:
@@ -855,6 +1097,7 @@ def main():
     print('국장:', P['meta'].get('view_kr', '')); print('미장:', P['meta'].get('view_us', ''))
     print('지난 변경:', ' / '.join(P['meta'].get('changes') or []) or '없음')
     rev_section(PX, P)
+    intraday_section(P)
     print_funnel(PX)
 
 

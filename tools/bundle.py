@@ -304,6 +304,132 @@ def weekly_block(rows, rnd):
 
 
 
+# ── 장중·월봉·연봉(2026-12-10 철칙: 차트는 장중·일·주·월·연봉을 다 본다) — 일봉·주봉은 #가격에 있다
+def _rsi14(C):
+    if len(C) < 15:
+        return None
+    ch = [C[j] - C[j - 1] for j in range(1, len(C))]
+    g = sum(max(x, 0) for x in ch[:14]) / 14; L_ = sum(max(-x, 0) for x in ch[:14]) / 14
+    for x in ch[14:]:
+        g = (g * 13 + max(x, 0)) / 14; L_ = (L_ * 13 + max(-x, 0)) / 14
+    return round(100 - 100 / (1 + g / L_)) if L_ > 0 else 100
+
+
+def _ybars(r):
+    q = r['indicators']['quote'][0]; off = int((r.get('meta') or {}).get('gmtoffset') or 0)
+    out = []
+    for i, t in enumerate(r.get('timestamp') or []):
+        c = (q.get('close') or [None])[i]
+        if c:
+            out.append({'d': datetime.fromtimestamp(t + off, timezone.utc).strftime('%Y-%m-%d %H:%M'), 'o': (q.get('open') or [None])[i] or c,
+                        'h': (q.get('high') or [None])[i] or c, 'l': (q.get('low') or [None])[i] or c, 'c': c, 'v': (q.get('volume') or [None])[i]})
+    return out
+
+
+def _yget(sym, interval, rng):
+    d = jget('https://query1.finance.yahoo.com/v8/finance/chart/%s?range=%s&interval=%s' % (urllib.parse.quote(sym), rng, interval))
+    try:
+        return d['chart']['result'][0]
+    except (TypeError, KeyError, IndexError):
+        return None
+
+
+def chart_more(sym):
+    """장중(5분봉, 가장 최근 거래일)·월봉(전체)·연봉 — 야후 두 번"""
+    out = {}
+    m = _yget(sym, '1mo', 'max')
+    if m:
+        M = _ybars(m)
+        C = [b['c'] for b in M]
+        if len(C) >= 13:
+            ma = lambda n, end=0: sum(C[len(C) - n - end:len(C) - end]) / n
+            gap = lambda n: round((C[-1] / ma(n) - 1) * 100, 1) if len(C) >= n else None
+            st, i = 0, len(C) - 1
+            sgn = 1 if C[-1] > C[-2] else (-1 if C[-1] < C[-2] else 0)
+            while sgn and i > 0 and (C[i] - C[i - 1]) * sgn > 0:
+                st += sgn; i -= 1
+            last = M[-1]; rng = last['h'] - last['l']
+            shape = '양봉' if last['c'] >= last['o'] else '음봉'
+            if rng > 0 and (last['h'] - max(last['o'], last['c'])) / rng >= 0.5:
+                shape += '·긴 위꼬리'
+            elif rng > 0 and (min(last['o'], last['c']) - last['l']) / rng >= 0.5:
+                shape += '·긴 아래꼬리'
+            mo = {'이번달%': round((C[-1] / C[-2] - 1) * 100, 1), '봉': shape + ('(진행 중)' if last['d'][:7] == NOW.strftime('%Y-%m') else ''),
+                  '연속': ('%d달 오름' % st) if st > 1 else (('%d달 내림' % -st) if st < -1 else '없음'),
+                  '12개월선_이격%': gap(12), '24개월선_이격%': gap(24), '60개월선_이격%': gap(60), '월봉RSI14': _rsi14(C)}
+            if len(C) >= 15:
+                a, b = ma(12), ma(12, 3)
+                mo['12개월선방향'] = '오름' if a > b * 1.005 else ('내림' if a < b * 0.995 else '평평')
+            if len(C) >= 60:
+                x = [ma(n) for n in (12, 24, 60)]
+                mo['배열'] = '정배열' if x[0] > x[1] > x[2] else ('역배열' if x[0] < x[1] < x[2] else '엇갈림')
+            H = [b['h'] for b in M]
+            mo['5년고점대비%'] = round((C[-1] / max(H[-60:]) - 1) * 100, 1)
+            mo['역대고점대비%'] = [round((C[-1] / max(H) - 1) * 100, 1), '%s년부터' % M[0]['d'][:4]]
+            out['월봉'] = mo
+        Y = []
+        for b in M:
+            y = b['d'][:4]
+            if not Y or Y[-1][0] != y:
+                Y.append([y, b['c']])
+            else:
+                Y[-1][1] = b['c']
+        if len(Y) >= 3:
+            YC = [v for _, v in Y]
+            out['연봉'] = {'올해%': [round((YC[-1] / YC[-2] - 1) * 100, 1), '진행 중' if Y[-1][0] == NOW.strftime('%Y') else '마감'],
+                         '지난해들%': [[Y[i][0], round((YC[i] / YC[i - 1] - 1) * 100, 1)] for i in range(max(1, len(Y) - 6), len(Y) - 1)][-5:],
+                         '5년%': round((YC[-1] / YC[-6] - 1) * 100, 1) if len(YC) >= 6 else None,
+                         '10년%': round((YC[-1] / YC[-11] - 1) * 100, 1) if len(YC) >= 11 else None}
+    r = _yget(sym, '5m', '1d')
+    try:
+        mt = r.get('meta') or {}
+        B = _ybars(r)
+        day = B[-1]['d'][:10]
+        B = [b for b in B if b['d'][:10] == day]
+        prev = mt.get('chartPreviousClose') or mt.get('previousClose')
+        if B and prev:
+            lastp = mt.get('regularMarketPrice') or B[-1]['c']
+            o, hi, lo = B[0]['o'], max(max(b['h'] for b in B), lastp), min(min(b['l'] for b in B), lastp)
+            reg = (mt.get('currentTradingPeriod') or {}).get('regular') or {}
+            live = bool(reg.get('start') and reg.get('end') and reg['start'] <= time.time() < reg['end'] and (r.get('timestamp') or [0])[-1] >= reg['start'])
+            pc = lambda v: round((v / prev - 1) * 100, 2)
+            vv = [(b['c'], b['v']) for b in B if b.get('v')]
+            iv = {'날짜': day, '상태': '진행 중' if live else '마감', '시가갭%': pc(o), ('지금%' if live else '종가%'): pc(lastp),
+                  '고가%·저가%': [pc(hi), pc(lo)], '하루범위안위치%': round((lastp - lo) / (hi - lo) * 100) if hi > lo else 50,
+                  '시가대비%': round((lastp / o - 1) * 100, 2), '마지막1시간%': round((lastp / B[-13]['c'] - 1) * 100, 2) if len(B) > 13 else None}
+            if vv and sum(v for _, v in vv) > 0:
+                iv['VWAP대비%'] = round((lastp / (sum(c * v for c, v in vv) / sum(v for _, v in vv)) - 1) * 100, 2)
+            out['장중'] = iv
+    except Exception:
+        pass
+    return out or None
+
+
+def chart_lines(cm):
+    """자료 카드용 — 장중·월봉·연봉 세 줄"""
+    cm = cm or {}
+    f = lambda v: '-' if v is None else '%+.1f%%' % v
+    L = []
+    i = cm.get('장중')
+    if i:
+        now = i.get('지금%') if '지금%' in i else i.get('종가%')
+        L.append('장중: %s %s · 시가 갭 %s → %s %s · 고가 %s·저가 %s · 하루 범위의 %s%% 지점 · 시가 대비 %s · 마지막 1시간 %s%s' % (
+            i['날짜'][5:], i['상태'], f(i['시가갭%']), '지금' if i['상태'] == '진행 중' else '종가', f(now), f(i['고가%·저가%'][0]),
+            f(i['고가%·저가%'][1]), i['하루범위안위치%'], f(i['시가대비%']), f(i['마지막1시간%']),
+            (' · VWAP 대비 %s' % f(i['VWAP대비%'])) if i.get('VWAP대비%') is not None else ''))
+    else:
+        L.append('장중: 확인 불가')
+    m = cm.get('월봉')
+    L.append('월봉: ' + ('이번 달 %s %s · 연속 %s · 12개월선 %s(%s) · 24개월선 %s · 60개월선 %s · %s · 월봉 RSI %s · 5년 고점 %s · 역대 고점 %s' % (
+        f(m['이번달%']), m['봉'], m['연속'], f(m['12개월선_이격%']), m.get('12개월선방향', '-'), f(m['24개월선_이격%']), f(m['60개월선_이격%']),
+        m.get('배열', '-'), m.get('월봉RSI14', '-'), f(m['5년고점대비%']), f(m['역대고점대비%'][0])) if m else '확인 불가'))
+    y = cm.get('연봉')
+    L.append('연봉: ' + ('올해 %s(%s) · 지난 해들 %s · 5년 %s · 10년 %s' % (
+        f(y['올해%'][0]), y['올해%'][1], ' / '.join('%s %s' % (a, f(b)) for a, b in y['지난해들%']) or '-', f(y['5년%']), f(y['10년%'])) if y else '확인 불가'))
+    return L
+
+
+
 def wk_line(wk):
     """주봉 한 줄(자료 카드용)"""
     if not wk:
@@ -730,6 +856,7 @@ def kr_bundle(code, deep, brief=False, news=True):   # brief=자료 카드, news
     ctx['file'] = f
     if f:
         fdw = EX.submit(days_kr, code)                          # 주봉(철칙 2026-12-10) — 수급 파일엔 주봉을 줄여 넣어서 다음 일봉으로 따로 계산
+        fcm = EX.submit(chart_more, code + ('.KQ' if q.get('market') == 'KOSDAQ' else '.KS'))   # 장중·월봉·연봉
         out.append('#수급파일 kfilter report-data · 갱신 %s · 스캔 시점 값(실시간 아님)' % f.get('updated'))
         if deep:
             out.append(FILE_MAP)
@@ -741,6 +868,8 @@ def kr_bundle(code, deep, brief=False, news=True):   # brief=자료 카드, news
         except Exception:
             ctx['wk'] = None
         out.append('#주봉 ' + (J(ctx['wk']) if ctx['wk'] else '확인 불가'))
+        ctx['cm'] = fcm.result()
+        out.append('#차트 장중·월봉·연봉(일봉은 #수급파일 price_daily, 주봉은 #주봉) ' + (J(ctx['cm']) if ctx['cm'] else '확인 불가'))
     else:
         fd = EX.submit(days_kr, code)
         fi = EX.submit(daum, '/api/investor/days?symbolCode=A%s&perPage=60&page=1' % code)
@@ -749,6 +878,8 @@ def kr_bundle(code, deep, brief=False, news=True):   # brief=자료 카드, news
         ctx['pb'], ctx['sb'], ctx['fin'] = price_block(fd.result()), supply_block(fi.result()), (fn.result() if fn else None)
         ctx['wk'] = (ctx['pb'] or {}).get('주봉')
         out.append('#가격 ' + J(ctx['pb']))
+        ctx['cm'] = chart_more(code + ('.KQ' if q.get('market') == 'KOSDAQ' else '.KS'))
+        out.append('#차트 장중·월봉·연봉(일봉·주봉은 #가격) ' + (J(ctx['cm']) if ctx['cm'] else '확인 불가'))
         out.append('#수급 ' + J(ctx['sb']))
         if ctx['fin']:
             out.append('#재무확정 ' + J(fin_block(ctx['fin'])))
@@ -1223,6 +1354,7 @@ def us_bundle(tk):
         div = sorted([datetime.fromtimestamp(int(v['date']), timezone.utc).strftime('%Y-%m-%d'), v.get('amount')]
                      for v in (ev.get('dividends') or {}).values())[-4:]
         out.append('#가격 야후 일봉 2년으로 계산 · 오늘 등락은 #시세만 ' + J(price_block({'data': y[0]}, nd=2)))
+        out.append('#차트 장중·월봉·연봉(일봉·주봉은 #가격) ' + J(chart_more(tk.replace('.', '-'))))
         out.append('#분할·배당 ' + J({'분할': spl or '없음', '최근배당': div or '없음'}))
     fo = ff.result()
     if fo:
@@ -1373,7 +1505,8 @@ def digest_kr(x, mk):
     if price and hi and lo and hi > lo:
         parts.append('52주 최고·최저 사이 %d%% 지점' % round((price - lo) / (hi - lo) * 100))
     L.append('가격 위치: ' + (' · '.join(parts) if parts else '확인 불가'))
-    L.append('주봉: ' + wk_line(x.get('wk')))                    # 철칙(2026-12-10): 차트는 주봉도 꼭 본다
+    L.append('주봉: ' + wk_line(x.get('wk')))                    # 철칙(2026-12-10): 차트는 장중·일·주·월·연봉을 다 본다
+    L.extend(chart_lines(x.get('cm')))
     # 거래량
     vsx = (f or {}).get('volume_stats') or {}
     if vsx.get('ratio_20_60') is not None:
@@ -1678,7 +1811,9 @@ def digest_card(x, mk, light=False):
     out.append(('시장 대비: 20일 지수 %s · 종목 %s' % (i20.group(2), i20.group(3))
                 + (' · 지수 대비 초과 1개월 %s · 6개월 %s' % (ex.group(1), ex.group(2)) if ex else '')) if i20 else '시장 대비: 확인 불가')
     out.append(src.get('가격 위치') or '가격 위치: 확인 불가')
-    out.append(src.get('주봉') or '주봉: 확인 불가')            # 철칙(2026-12-10): 차트는 주봉도 꼭 본다
+    out.append(src.get('주봉') or '주봉: 확인 불가')            # 철칙(2026-12-10): 차트는 장중·일·주·월·연봉을 다 본다
+    for k in ('장중', '월봉', '연봉'):
+        out.append(src.get(k) or '%s: 확인 불가' % k)
     if src.get('거래량'):
         out.append(src['거래량'])
     sup = src.get('수급', '')
